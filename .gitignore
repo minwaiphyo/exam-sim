@@ -1,2 +1,14 @@
 # Local developer planning notes
 /docs/developer-notes.local.md
+
+# Local toolchains and build output
+/.local/
+/api/api
+/api/api.exe
+/web/node_modules/
+/web/dist/
+
+# Local environment settings
+.env
+.env.*
+!.env.example
