@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="660" height="160" viewBox="0 0 660 160" role="img" aria-label="Browser to API to database request flow">
+<rect width="660" height="160" rx="8" fill="#f5f8fb"/>
+<g fill="#fff" stroke="#b7cedd" stroke-width="1.5"><rect x="30" y="54" width="150" height="60" rx="5"/><rect x="255" y="54" width="150" height="60" rx="5"/><rect x="480" y="54" width="150" height="60" rx="5"/></g>
+<g fill="#2b4051" font-family="Arial,sans-serif" font-size="17" text-anchor="middle"><text x="105" y="90">Browser</text><text x="330" y="90">API</text><text x="555" y="90">Database</text></g>
+<g stroke="#399fda" stroke-width="2" fill="none"><path d="M190 84h53m-8-7 8 7-8 7M415 84h53m-8-7 8 7-8 7"/></g>
+<g fill="#788a98" font-family="Arial,sans-serif" font-size="10" text-anchor="middle"><text x="217" y="68">HTTP</text><text x="443" y="68">Read / write</text></g>
+</svg>
