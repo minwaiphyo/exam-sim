@@ -1,5 +1,6 @@
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import AuthPage from './AuthPage'
 import './style.css'
 
 function App() {
@@ -32,6 +33,7 @@ function App() {
     <main>
       <h1>ExamSim</h1>
       <p role="status">{status}</p>
+      <AuthPage />
     </main>
   )
 }
