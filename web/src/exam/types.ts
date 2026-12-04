@@ -1,0 +1,47 @@
+export type Choice = { id: string; text: string }
+export type Question = {
+  id: string
+  type: 'multiple_choice' | 'short_answer'
+  topic: string
+  prompt: string
+  context?: string
+  choices?: Choice[]
+  image?: string
+  imageAlt?: string
+}
+export type ExamSettings = {
+  durationMinutes: number
+  backwardNavigation: boolean
+  basicCalculator: boolean
+  referenceSheet: boolean
+}
+export type Response = { value: string; flagged: boolean; eliminated: string[] }
+export type Attempt = {
+  id: string
+  examVersionId: string
+  settings: ExamSettings
+  startedAt: number
+  deadlineAt: number
+  submittedAt?: number
+  status: 'in_progress' | 'submitted'
+  submissionReason?: 'manual' | 'timeout'
+  currentIndex: number
+  answers: Record<string, Response>
+  secondsByQuestion: Record<string, number>
+  enteredQuestionAt: number
+  savedAt?: number
+}
+export type Snapshot = {
+  attempt: Attempt
+  responses: Record<string, Response>
+  pendingCount: number
+}
+// Replace the adapter with HTTP calls when the Go attempt endpoints are ready.
+export interface ExamApi {
+  load(): Snapshot
+  start(settings: ExamSettings): Snapshot
+  updateResponse(questionId: string, patch: Partial<Response>): Snapshot
+  navigate(index: number): Snapshot
+  synchronize(): Promise<Snapshot>
+  submit(): Promise<Snapshot>
+}
