@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"io"
 	"log"
 	"net/http"
@@ -11,6 +13,24 @@ import (
 func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", health)
+
+	if os.Getenv("EXAMSIM_LOCAL_AUTH") == "true" {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		db, err := pgxpool.New(ctx, "")
+		if err == nil {
+			err = db.Ping(ctx)
+		}
+		cancel()
+
+		if err != nil {
+			log.Fatal("Could not connect to local PostgreSQL")
+		}
+		defer db.Close()
+
+		auth := localAuth{db: db}
+		mux.HandleFunc("POST /api/auth/signup", auth.signup)
+		mux.HandleFunc("POST /api/auth/login", auth.login)
+	}
 
 	addr := os.Getenv("EXAMSIM_API_ADDR")
 	if addr == "" {
