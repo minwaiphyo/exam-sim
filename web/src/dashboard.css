@@ -18,9 +18,6 @@
   padding-right: 30px;
   font-size: 27px;
 }
-.dashboard-header .brand > svg {
-  color: #4eafe7;
-}
 .dashboard-header-right {
   margin-left: auto;
   display: flex;
@@ -978,9 +975,6 @@
   .dashboard-header .brand {
     font-size: 22px;
     padding: 0 17px;
-  }
-  .dashboard-header .brand > svg {
-    width: 25px;
   }
   .dashboard-header-right {
     padding-right: 17px;

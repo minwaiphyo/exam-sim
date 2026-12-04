@@ -106,11 +106,6 @@ h3 {
   letter-spacing: -0.9px;
   white-space: nowrap;
 }
-.brand-dot {
-  font-size: 9px;
-  vertical-align: super;
-  margin-left: 2px;
-}
 .header-exam {
   align-self: center;
   flex: 1;
@@ -1169,9 +1164,6 @@ h3 {
     padding: 0 8px;
     min-width: 0;
   }
-  .brand > svg {
-    width: 22px;
-  }
   .header-timer {
     padding: 0 10px;
     gap: 0;
@@ -1487,4 +1479,10 @@ h3 {
 }
 .auth-dashboard-link {
   font-size: 12px;
+}
+.brand-accent {
+  color: #70c5f2;
+}
+.auth-page .brand-accent {
+  color: #268ec5;
 }

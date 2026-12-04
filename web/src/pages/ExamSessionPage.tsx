@@ -7,6 +7,7 @@ import {
   type CSSProperties,
 } from 'react'
 import { Icon } from '../components/Icon'
+import { Brand } from '../components/Brand'
 import { Modal } from '../components/Modal'
 import { QuestionRenderer } from '../components/QuestionRenderer'
 import { ToolKit, formatTime } from '../components/ToolKit'
@@ -216,22 +217,7 @@ export function ExamSessionPage() {
   return (
     <div className={`exam-app ${toolkitOpen ? 'with-toolkit' : ''}`}>
       <header className="exam-header">
-        <a className="brand" href="/" aria-label="ExamSim home">
-          <svg
-            width="28"
-            height="28"
-            viewBox="0 0 28 28"
-            fill="none"
-            aria-hidden="true"
-          >
-            <path
-              d="M6 4h17M6 9h13M3 14l8 9L25 8"
-              stroke="currentColor"
-              strokeWidth="3"
-            />
-          </svg>
-          <span>ExamSim</span>
-        </a>
+        <Brand />
         <div className="header-exam">
           <strong>{exam.title}</strong>
           <span>
