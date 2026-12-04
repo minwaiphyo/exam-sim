@@ -736,15 +736,6 @@ export function DashboardPage() {
           </>
         )}
       </main>
-      <footer className="dashboard-footer">
-        <span>
-          <span className="status-dot" />
-          Your personal practice workspace
-        </span>
-        <span>
-          ExamSim <span>·</span> Examplify preset
-        </span>
-      </footer>
 
       {modal === 'upload' && (
         <UploadPaperDialog

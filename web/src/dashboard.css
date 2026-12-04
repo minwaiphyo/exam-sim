@@ -2,7 +2,7 @@
   height: 100dvh;
   min-height: 580px;
   display: grid;
-  grid-template: 72px minmax(0, 1fr) 38px / 322px minmax(0, 1fr);
+  grid-template: 72px minmax(0, 1fr) / 322px minmax(0, 1fr);
   color: #2b4051;
   background: white;
 }
@@ -63,7 +63,7 @@
   font-size: 10px;
 }
 .papers-sidebar {
-  grid-row: 2 / 4;
+  grid-row: 2;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -567,28 +567,6 @@
 .source-paper-card .button:hover:not(:disabled) {
   background: #f1f7fa;
 }
-.dashboard-footer {
-  grid-row: 3;
-  grid-column: 2;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 15px;
-  padding: 0 28px;
-  background: #f3f5f7;
-  color: #9aa9b3;
-  font-size: 8px;
-  border-top: 1px solid #e8edf0;
-}
-.dashboard-footer > span {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-.dashboard-footer .status-dot {
-  width: 5px;
-  height: 5px;
-}
 .conversion-card {
   border: 1px solid #e0e8ef;
   border-radius: 5px;
@@ -945,9 +923,6 @@
   .source-paper-card .button {
     width: 100%;
   }
-  .dashboard-footer > span:last-child {
-    display: none;
-  }
   .conversion-card {
     padding: 20px;
   }
@@ -1077,11 +1052,6 @@
     margin: 10px 0 0;
     width: 100%;
     font-size: 12px;
-  }
-  .dashboard-footer {
-    padding: 12px 20px;
-    min-height: 36px;
-    margin-top: auto;
   }
   .source-paper-card h2 {
     font-size: 12px;
