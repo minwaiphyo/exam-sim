@@ -1438,3 +1438,53 @@ h3 {
     gap: 3px;
   }
 }
+
+.auth {
+  max-width: 22rem;
+  margin-top: 2rem;
+}
+
+.auth form,
+.auth label {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.auth form,
+.auth p:not(:empty) {
+  margin-bottom: 1rem;
+}
+
+.auth input,
+.auth button {
+  font: inherit;
+  padding: 0.6rem 0.75rem;
+}
+
+.auth-page {
+  max-width: 28rem;
+  margin: 4rem auto;
+  padding: 1.5rem;
+}
+.auth-page .brand {
+  padding: 0;
+  color: var(--navy);
+}
+.auth-page .auth {
+  margin: 2rem 0;
+}
+.auth-page .auth h2 {
+  margin-bottom: 1.5rem;
+}
+.auth-page .auth input {
+  border: 1px solid #ced8df;
+  border-radius: 3px;
+}
+.auth-page .auth button {
+  background: var(--navy);
+  color: white;
+  border-radius: 3px;
+}
+.auth-dashboard-link {
+  font-size: 12px;
+}

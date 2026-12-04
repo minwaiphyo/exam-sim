@@ -5,6 +5,29 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/')
 })
 
+test('preserves access to the existing sign-in and sign-up screen', async ({
+  page,
+}) => {
+  await page.getByRole('link', { name: 'Open sign in', exact: true }).click()
+  await expect(page).toHaveURL(/\/auth$/)
+  await expect(
+    page.getByRole('heading', { name: 'Sign in', exact: true }),
+  ).toBeVisible()
+  await expect(page.getByLabel('Email', { exact: true })).toBeVisible()
+  await page
+    .getByRole('button', { name: 'Create an account', exact: true })
+    .click()
+  await expect(
+    page.getByRole('heading', { name: 'Create account', exact: true }),
+  ).toBeVisible()
+  await page
+    .getByRole('link', { name: 'Back to paper dashboard', exact: true })
+    .click()
+  await expect(
+    page.getByRole('heading', { name: 'My papers 4', exact: true }),
+  ).toBeVisible()
+})
+
 test('shows uploaded papers on the left and selected exam details on the right', async ({
   page,
 }) => {

@@ -257,12 +257,12 @@ export function DashboardPage() {
             <Icon name="info" size={17} />
             <span>Help</span>
           </button>
-          <div className="dashboard-user">
+          <a className="dashboard-user" href="/auth" aria-label="Open sign in">
             <span className="avatar">AM</span>
             <span>
               Alex Morgan<small>Personal workspace</small>
             </span>
-          </div>
+          </a>
         </div>
       </header>
 

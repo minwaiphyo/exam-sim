@@ -1221,3 +1221,11 @@
     flex: 1;
   }
 }
+
+.dashboard-user {
+  color: inherit;
+  text-decoration: none;
+}
+.dashboard-user:hover {
+  color: #b9e2fa;
+}

@@ -1,12 +1,12 @@
 # ExamSim
 
-ExamSim is a web app for practising university exam papers under configurable exam conditions. The frontend includes an interactive Examplify-style practice assessment using synthetic data. The Go backend currently exposes a health endpoint.
+ExamSim is a web app for practising university exam papers under configurable exam conditions. The frontend includes an interactive Examplify-style practice assessment using synthetic data. The Go backend exposes a health endpoint and optional PostgreSQL-backed local sign-up and login endpoints.
 
 ## Run locally
 
 You need Node.js 24 with npm and either Docker Compose or Go 1.26 or newer. Both services are reachable only from your machine.
 
-Start the API from the repository root with Docker running.
+To run the optional local-auth backend, first create a gitignored `.env` in the repository root and set `POSTGRES_PASSWORD` to a local development password. With Docker running, start the API and PostgreSQL from the repository root. The database is exposed at `127.0.0.1:5433` for local database clients; the API uses the Compose service connection.
 
 ```powershell
 docker compose up api
@@ -22,7 +22,7 @@ npm.cmd ci
 npm.cmd run dev
 ```
 
-Open the [paper dashboard](http://127.0.0.1:5173). Select the ready CS101 sample and choose **Start assessment**, or open the [exam screen directly](http://127.0.0.1:5173/exam). Both screens work without the Go service. The API health check remains available at [the health endpoint](http://127.0.0.1:8080/api/health). On macOS or Linux, use `npm` in place of `npm.cmd`.
+Open the [paper dashboard](http://127.0.0.1:5173). Select the ready CS101 sample and choose **Start assessment**, or open the [exam screen directly](http://127.0.0.1:5173/exam). Both practice screens work without the Go service. The existing [sign-in and sign-up screen](http://127.0.0.1:5173/auth) is accessible from the account link in the dashboard header and uses the optional Go local-auth endpoints. The API health check remains available at [the health endpoint](http://127.0.0.1:8080/api/health). On macOS or Linux, use `npm` in place of `npm.cmd`.
 
 ## Frontend paper dashboard
 
@@ -40,7 +40,7 @@ The assessment screen follows the [Examplify preset](docs/exam-presets/examplify
 
 Responses and the deadline survive reloads using browser local storage. Pending responses are stored separately from simulated committed responses. Disconnecting keeps pending edits on the device; reconnecting before expiry syncs them to the demo. Expiry uses only responses already synced. Forward-only attempts require a connection and completed saves before advancing. After submission, the screen provides read-only responses, demo solutions, a multiple-choice score, and approximate time per question. Short answers are not automatically graded.
 
-This is a frontend prototype, not a connected exam service. Both device saves and simulated committed responses live in the same browser. Deadline and navigation enforcement are illustrative until the Go API implements the server-owned rules in the system design. PDF import, authentication, PostgreSQL, and cloud services are not connected. Reload recovery assumes the application itself can be loaded; offline application delivery is not implemented.
+This is a frontend prototype, not a connected exam service. Both device saves and simulated committed responses live in the same browser. Deadline and navigation enforcement are illustrative until the Go API implements the server-owned rules in the system design. The practice screens do not use the local-auth account database. PDF conversion, exam/attempt PostgreSQL persistence, Cognito, and cloud services are not connected. The separate `/auth` route preserves the existing local sign-up/login form; it does not establish an authenticated practice session. Reload recovery assumes the application itself can be loaded; offline application delivery is not implemented.
 
 Frontend entry points:
 

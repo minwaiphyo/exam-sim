@@ -5,7 +5,38 @@ services:
     command: ["go", "run", "."]
     environment:
       EXAMSIM_API_ADDR: ":8080"
+      EXAMSIM_LOCAL_AUTH: "true"
+      PGHOST: db
+      PGDATABASE: examsim
+      PGUSER: examsim
+      PGPASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
+      PGSSLMODE: disable
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
       - ./api:/app:ro
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: examsim
+      POSTGRES_USER: examsim
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "examsim", "-d", "examsim"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./api/db/001_local_accounts.sql:/docker-entrypoint-initdb.d/001_local_accounts.sql:ro
+
+    ports:
+      - "127.0.0.1:5433:5432"
+
+
+volumes:
+  postgres_data:
