@@ -22,3 +22,25 @@ p {
   margin: 0;
   color: #465662;
 }
+
+.auth {
+  max-width: 22rem;
+  margin-top: 2rem;
+}
+
+.auth form,
+.auth label {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.auth form,
+.auth p:not(:empty) {
+  margin-bottom: 1rem;
+}
+
+.auth input,
+.auth button {
+  font: inherit;
+  padding: 0.6rem 0.75rem;
+}
