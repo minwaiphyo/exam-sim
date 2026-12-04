@@ -218,13 +218,6 @@ export function ExamSessionPage() {
     <div className={`exam-app ${toolkitOpen ? 'with-toolkit' : ''}`}>
       <header className="exam-header">
         <Brand />
-        <div className="header-exam">
-          <strong>{exam.title}</strong>
-          <span>
-            {exam.subtitle} <span className="header-divider">|</span>{' '}
-            {exam.candidate}
-          </span>
-        </div>
         <div
           className={`header-timer ${remaining <= 300 && !review ? 'time-warning' : ''}`}
         >
