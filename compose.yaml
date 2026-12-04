@@ -34,5 +34,9 @@ services:
       - postgres_data:/var/lib/postgresql/data
       - ./api/db/001_local_accounts.sql:/docker-entrypoint-initdb.d/001_local_accounts.sql:ro
 
+    ports:
+      - "127.0.0.1:5433:5432"
+
+
 volumes:
   postgres_data:
