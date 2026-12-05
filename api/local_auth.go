@@ -17,7 +17,8 @@ import (
 )
 
 type localAuth struct {
-	db *pgxpool.Pool
+	db            *pgxpool.Pool
+	secureCookies bool
 }
 
 type credentials struct {
@@ -60,8 +61,8 @@ func (a localAuth) signup(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if utf8.RuneCountInString(input.Password) < 15 {
-		http.Error(w, "Use at least 15 characters", http.StatusBadRequest)
+	if utf8.RuneCountInString(input.Password) < 12 {
+		http.Error(w, "Use at least 12 characters", http.StatusBadRequest)
 		return
 	}
 
@@ -90,6 +91,7 @@ func (a localAuth) signup(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a localAuth) login(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	input, ok := readCredentials(w, r)
 	if !ok {
 		return
@@ -114,5 +116,9 @@ func (a localAuth) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := a.createSession(w, r, input.Email); err != nil {
+		http.Error(w, "Could not start your session. Please try again.", http.StatusServiceUnavailable)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }

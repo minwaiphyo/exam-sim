@@ -6,10 +6,17 @@ async function openSettings(page: Page) {
 }
 async function storedAttempt(page: Page) {
   return page.evaluate(() =>
-    JSON.parse(localStorage.getItem('examsim.mock.v1')!),
+    JSON.parse(
+      localStorage.getItem(
+        'examsim.mock.v1:' + encodeURIComponent('student@example.test'),
+      )!,
+    ),
   )
 }
 test.beforeEach(async ({ page }) => {
+  await page.route('**/api/me', (route) =>
+    route.fulfill({ json: { email: 'student@example.test' } }),
+  )
   await page.goto('/exam')
 })
 

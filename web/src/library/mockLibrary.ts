@@ -4,7 +4,15 @@ import type { Paper } from './types'
 let connection: Promise<IDBDatabase> | undefined
 function database() {
   connection ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open('examsim-library', 1)
+    const email = sessionStorage.getItem('examsim.account')
+    if (!email) {
+      reject(new Error('Sign in before opening your paper library.'))
+      return
+    }
+    const request = indexedDB.open(
+      `examsim-library:${encodeURIComponent(email)}`,
+      1,
+    )
     request.onupgradeneeded = () =>
       request.result.createObjectStore('papers', { keyPath: 'id' })
     request.onsuccess = () => resolve(request.result)

@@ -6,6 +6,7 @@ services:
     environment:
       EXAMSIM_API_ADDR: ":8080"
       EXAMSIM_LOCAL_AUTH: "true"
+      EXAMSIM_COOKIE_SECURE: "${EXAMSIM_COOKIE_SECURE:-false}"
       PGHOST: db
       PGDATABASE: examsim
       PGUSER: examsim

@@ -4,7 +4,7 @@ import { Icon } from '../components/Icon'
 import { Modal } from '../components/Modal'
 import { UploadPaperDialog } from '../components/UploadPaperDialog'
 import { defaultSettings } from '../exam/fixtures'
-import { mockExamApi } from '../exam/mockApi'
+import { attemptStorageKey, mockExamApi } from '../exam/mockApi'
 import type { Attempt, ExamSettings } from '../exam/types'
 import { mockLibrary } from '../library/mockLibrary'
 import {
@@ -125,12 +125,14 @@ function SettingsDialog({
   )
 }
 
-export function DashboardPage() {
+export function DashboardPage({ email }: { email: string }) {
   const [papers, setPapers] = useState<Paper[]>([])
   const [selectedId, setSelectedId] = useState(() => {
     try {
       return (
-        sessionStorage.getItem('examsim.selected-paper') ?? 'cs101-practice'
+        sessionStorage.getItem(
+          `examsim.selected-paper:${encodeURIComponent(email)}`,
+        ) ?? 'cs101-practice'
       )
     } catch {
       return 'cs101-practice'
@@ -167,7 +169,7 @@ export function DashboardPage() {
   useEffect(() => {
     void load()
     try {
-      if (localStorage.getItem('examsim.mock.v1'))
+      if (localStorage.getItem(attemptStorageKey()))
         setExisting(mockExamApi.load().attempt)
     } catch {
       /* The exam screen reports invalid attempt storage. */
@@ -175,7 +177,7 @@ export function DashboardPage() {
     const tick = setInterval(() => {
       setNow(Date.now())
       try {
-        if (localStorage.getItem('examsim.mock.v1')) {
+        if (localStorage.getItem(attemptStorageKey())) {
           void mockExamApi
             .synchronize()
             .then((snapshot) => setExisting(snapshot.attempt))
@@ -241,7 +243,10 @@ export function DashboardPage() {
   const selectPaper = (paper: Paper) => {
     setSelectedId(paper.id)
     try {
-      sessionStorage.setItem('examsim.selected-paper', paper.id)
+      sessionStorage.setItem(
+        `examsim.selected-paper:${encodeURIComponent(email)}`,
+        paper.id,
+      )
     } catch {
       /* Selection persistence is optional. */
     }
@@ -258,11 +263,36 @@ export function DashboardPage() {
             <span>Help</span>
           </button>
           <a className="dashboard-user" href="/auth" aria-label="Open sign in">
-            <span className="avatar">AM</span>
+            <span className="avatar">{email.slice(0, 2).toUpperCase()}</span>
             <span>
-              Alex Morgan<small>Personal workspace</small>
+              {email}
+              <small>Personal workspace</small>
             </span>
           </a>
+          <button
+            className="dashboard-help"
+            onClick={async () => {
+              try {
+                const response = await fetch('/api/auth/logout', {
+                  method: 'POST',
+                  credentials: 'same-origin',
+                })
+                if (!response.ok)
+                  throw new Error('Could not sign out. Please try again.')
+                // Keep account-scoped answers and PDFs for the next sign-in.
+                sessionStorage.removeItem('examsim.account')
+                window.location.assign('/auth')
+              } catch (cause) {
+                setError(
+                  cause instanceof Error
+                    ? cause.message
+                    : 'Could not sign out.',
+                )
+              }
+            }}
+          >
+            Sign out
+          </button>
         </div>
       </header>
 

@@ -2,6 +2,9 @@ import { expect, test } from '@playwright/test'
 import path from 'node:path'
 
 test.beforeEach(async ({ page }) => {
+  await page.route('**/api/me', (route) =>
+    route.fulfill({ json: { email: 'student@example.test' } }),
+  )
   await page.goto('/')
 })
 
@@ -48,7 +51,11 @@ test('shows uploaded papers on the left and selected exam details on the right',
     page.getByRole('button', { name: 'Start assessment', exact: true }),
   ).toBeVisible()
   expect(
-    await page.evaluate(() => localStorage.getItem('examsim.mock.v1')),
+    await page.evaluate(() =>
+      localStorage.getItem(
+        'examsim.mock.v1:' + encodeURIComponent('student@example.test'),
+      ),
+    ),
   ).toBeNull()
 })
 
@@ -93,7 +100,11 @@ test('starts a sample only on request and resumes its original attempt from the 
   await page.getByRole('radio').nth(1).check()
   const deadline = await page.evaluate(
     () =>
-      JSON.parse(localStorage.getItem('examsim.mock.v1')!).attempt.deadlineAt,
+      JSON.parse(
+        localStorage.getItem(
+          'examsim.mock.v1:' + encodeURIComponent('student@example.test'),
+        )!,
+      ).attempt.deadlineAt,
   )
   await page.getByRole('button', { name: 'Exam Controls', exact: true }).click()
   await page.getByRole('link', { name: 'Return to dashboard' }).click()
@@ -105,7 +116,11 @@ test('starts a sample only on request and resumes its original attempt from the 
   expect(
     await page.evaluate(
       () =>
-        JSON.parse(localStorage.getItem('examsim.mock.v1')!).attempt.deadlineAt,
+        JSON.parse(
+          localStorage.getItem(
+            'examsim.mock.v1:' + encodeURIComponent('student@example.test'),
+          )!,
+        ).attempt.deadlineAt,
     ),
   ).toBe(deadline)
 })
@@ -131,8 +146,11 @@ test('configures the sample and applies permitted tools to the started attempt',
   expect(
     await page.evaluate(
       () =>
-        JSON.parse(localStorage.getItem('examsim.mock.v1')!).attempt.settings
-          .durationMinutes,
+        JSON.parse(
+          localStorage.getItem(
+            'examsim.mock.v1:' + encodeURIComponent('student@example.test'),
+          )!,
+        ).attempt.settings.durationMinutes,
     ),
   ).toBe(30)
 })
@@ -145,7 +163,12 @@ test('retries a completed assessment from the dashboard only after confirmation'
     .click()
   await page.getByRole('radio').nth(1).check()
   const oldId = await page.evaluate(
-    () => JSON.parse(localStorage.getItem('examsim.mock.v1')!).attempt.id,
+    () =>
+      JSON.parse(
+        localStorage.getItem(
+          'examsim.mock.v1:' + encodeURIComponent('student@example.test'),
+        )!,
+      ).attempt.id,
   )
   await page.getByRole('button', { name: 'Exam Controls', exact: true }).click()
   await page.getByRole('button', { name: 'Submit exam', exact: true }).click()
@@ -170,7 +193,12 @@ test('retries a completed assessment from the dashboard only after confirmation'
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()
   expect(
     await page.evaluate(
-      () => JSON.parse(localStorage.getItem('examsim.mock.v1')!).attempt.id,
+      () =>
+        JSON.parse(
+          localStorage.getItem(
+            'examsim.mock.v1:' + encodeURIComponent('student@example.test'),
+          )!,
+        ).attempt.id,
     ),
   ).toBe(oldId)
   await page.getByRole('button', { name: 'Try again', exact: true }).click()
@@ -182,7 +210,12 @@ test('retries a completed assessment from the dashboard only after confirmation'
     page.getByRole('heading', { name: 'Question 1 of 10', exact: true }),
   ).toBeVisible()
   const restarted = await page.evaluate(
-    () => JSON.parse(localStorage.getItem('examsim.mock.v1')!).attempt,
+    () =>
+      JSON.parse(
+        localStorage.getItem(
+          'examsim.mock.v1:' + encodeURIComponent('student@example.test'),
+        )!,
+      ).attempt,
   )
   expect(restarted.id).not.toBe(oldId)
   expect(restarted.status).toBe('in_progress')

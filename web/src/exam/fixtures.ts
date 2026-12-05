@@ -5,7 +5,6 @@ export const exam = {
   versionId: 'cs101-practice-v1',
   title: 'Introduction to Computer Science',
   subtitle: 'CS101 · Practice assessment',
-  candidate: 'Alex Morgan',
   referenceUrl: '/mock/cs101-reference.pdf',
 }
 export const defaultSettings: ExamSettings = {

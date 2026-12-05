@@ -7,7 +7,11 @@ import type {
   Snapshot,
 } from './types'
 
-const STORAGE_KEY = 'examsim.mock.v1'
+export function attemptStorageKey() {
+  const email = sessionStorage.getItem('examsim.account')
+  if (!email) throw new Error('Sign in before opening an attempt.')
+  return `examsim.mock.v1:${encodeURIComponent(email)}`
+}
 type PendingResponse = { response: Response; revision: number }
 type RecordState = {
   attempt: Attempt
@@ -22,7 +26,7 @@ const emptyResponse = (): Response => ({
 })
 function write(record: RecordState) {
   // Device write failures propagate: never claim a response was saved if storage failed.
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(record))
+  localStorage.setItem(attemptStorageKey(), JSON.stringify(record))
 }
 function create(settings: ExamSettings): RecordState {
   const now = Date.now()
@@ -53,7 +57,7 @@ function recordTime(attempt: Attempt, until = Date.now()) {
   attempt.enteredQuestionAt = end
 }
 function read(): RecordState {
-  const stored = localStorage.getItem(STORAGE_KEY)
+  const stored = localStorage.getItem(attemptStorageKey())
   const record: RecordState = stored
     ? JSON.parse(stored)
     : create(defaultSettings)

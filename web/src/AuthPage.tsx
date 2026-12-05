@@ -5,7 +5,13 @@ type Mode = 'login' | 'signup'
 
 export default function AuthPage() {
   const [mode, setMode] = useState<Mode>('login')
-  const [message, setMessage] = useState('')
+  const parameters = new URLSearchParams(window.location.search)
+  const next = parameters.get('next') === '/exam' ? '/exam' : '/'
+  const [message, setMessage] = useState(
+    parameters.has('expired')
+      ? 'Your session expired. Sign in again to continue. Your saved responses stay on this device and your exam timer keeps running.'
+      : '',
+  )
   const [submitting, setSubmitting] = useState(false)
 
   const isSignup = mode === 'signup'
@@ -25,17 +31,28 @@ export default function AuthPage() {
     try {
       const response = await fetch(`/api/auth/${mode}`, {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),
       })
 
       if (response.status === 404) {
-        setMessage('The Go auth endpoint is not implemented yet.')
+        setMessage(
+          'Local sign-in is unavailable. Start the Go API with local authentication enabled.',
+        )
       } else if (!response.ok) {
-        setMessage('The request failed. Please try again.')
+        setMessage(
+          (await response.text()).trim() ||
+            'The request failed. Please try again.',
+        )
       } else {
         form.reset()
-        setMessage(isSignup ? 'Check your email for a verification code.' : 'Signed in.')
+        if (isSignup) {
+          setMode('login')
+          setMessage('Account created. Sign in to continue.')
+        } else {
+          window.location.assign(next)
+        }
       }
     } catch {
       setMessage('Could not connect to the server.')
@@ -60,7 +77,9 @@ export default function AuthPage() {
             name="password"
             type="password"
             autoComplete={isSignup ? 'new-password' : 'current-password'}
+            minLength={isSignup ? 12 : undefined}
             required
+            disabled={submitting}
           />
         </label>
 
@@ -81,6 +100,11 @@ export default function AuthPage() {
       >
         {isSignup ? 'Back to sign in' : 'Create an account'}
       </button>
+      <p>
+        <a className="auth-dashboard-link" href="/">
+          Back to paper dashboard
+        </a>
+      </p>
     </section>
   )
 }
