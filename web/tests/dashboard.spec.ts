@@ -23,7 +23,9 @@ test('preserves access to the existing sign-in and sign-up screen', async ({
   await expect(
     page.getByRole('heading', { name: 'Create account', exact: true }),
   ).toBeVisible()
-  await page.goto('/')
+  await page
+    .getByRole('link', { name: 'Back to paper dashboard', exact: true })
+    .click()
   await expect(
     page.getByRole('heading', { name: 'My papers 4', exact: true }),
   ).toBeVisible()

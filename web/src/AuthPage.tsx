@@ -100,6 +100,11 @@ export default function AuthPage() {
       >
         {isSignup ? 'Back to sign in' : 'Create an account'}
       </button>
+      <p>
+        <a className="auth-dashboard-link" href="/">
+          Back to paper dashboard
+        </a>
+      </p>
     </section>
   )
 }
