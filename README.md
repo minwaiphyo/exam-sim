@@ -4,7 +4,7 @@ ExamSim helps students practise university exam papers under configurable exam c
 
 The current build includes a paper dashboard, a timed practice assessment, and PostgreSQL-backed local account and session authentication. Students can configure the sample assessment, answer multiple-choice and short-answer questions, resume an attempt, and review or retry it.
 
-Automatic PDF-to-exam conversion and backend exam persistence are planned. Uploaded PDFs and practice responses currently stay in browser storage, separated by account. See the [frontend prototype notes](docs/frontend-prototype.md) for the current implementation boundaries.
+Automatic PDF-to-exam conversion and backend exam persistence are planned. Uploaded PDFs and practice responses currently stay in browser storage, separated by account.
 
 ## Getting started
 
@@ -22,8 +22,6 @@ Follow the [developer setup guide](docs/developer-setup.md) for installation, en
 ## Documentation
 
 - [Developer setup](docs/developer-setup.md)
-- [Local authentication](docs/authentication.md)
-- [Frontend prototype](docs/frontend-prototype.md)
 - [Project description](docs/project-description.md)
 - [System design](docs/system-design.md)
 - [Release plan](docs/release-plan.md)

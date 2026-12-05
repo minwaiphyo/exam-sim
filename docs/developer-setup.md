@@ -1,6 +1,6 @@
 # Developer setup
 
-This guide starts the current application locally: React frontend, Go API, and PostgreSQL. Account creation and login use the real API and database. Exam content and PDF conversion still use the [frontend prototype](frontend-prototype.md).
+This guide starts the current application locally: React frontend, Go API, and PostgreSQL. Account creation and login use the real API and database. Exam content and responses use browser-stored mock data; PDF conversion is not implemented.
 
 ## What runs where
 
@@ -127,7 +127,7 @@ Open `http://127.0.0.1:5173/`. Without a session, the application redirects to s
 5. Enter those same application credentials and click **Sign in**.
 6. The dashboard opens and shows your email in the header.
 
-Select the ready CS101 sample to start a practice assessment. **Sign out** is in the dashboard header. Login, logout, and session expiry are described in [local authentication](authentication.md).
+Select the ready CS101 sample to start a practice assessment. **Sign out** is in the dashboard header. Sessions last eight hours. An expired session returns to sign-in without clearing account-scoped saved responses; the original exam deadline continues.
 
 Use `127.0.0.1` consistently when testing. Browser cookies belong to their host; switching between `localhost` and `127.0.0.1` can look like a different login session.
 
@@ -257,4 +257,4 @@ docker compose ps
 docker compose logs --tail=100 api db
 ```
 
-Related: [Local authentication](authentication.md) · [Frontend prototype](frontend-prototype.md) · [System design](system-design.md)
+Related: [Project description](project-description.md) · [System design](system-design.md)
