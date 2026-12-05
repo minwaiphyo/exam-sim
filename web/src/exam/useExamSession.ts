@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { mockExamApi } from './mockApi'
+import { attemptStorageKey, mockExamApi } from './mockApi'
 import type { ExamApi, ExamSettings, Response, Snapshot } from './types'
 
 export function useExamSession(api: ExamApi = mockExamApi) {
@@ -57,7 +57,7 @@ export function useExamSession(api: ExamApi = mockExamApi) {
       void sync()
     }
     const storageChanged = (event: StorageEvent) => {
-      if (event.key === 'examsim.mock.v1') resume()
+      if (event.key === attemptStorageKey()) resume()
     }
     window.addEventListener('online', connectionChanged)
     window.addEventListener('offline', connectionChanged)

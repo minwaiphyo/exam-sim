@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:auth": "playwright test --config playwright.auth.config.ts"
   },
   "dependencies": {
     "pdfjs-dist": "^6.5.438",

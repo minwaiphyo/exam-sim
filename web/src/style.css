@@ -1453,3 +1453,25 @@ h3 {
 .auth-page .brand-accent {
   color: #268ec5;
 }
+
+.loading-screen .brand {
+  padding: 0;
+  color: var(--navy);
+}
+.auth-error {
+  margin: 24px 0;
+}
+.session-notice {
+  position: fixed;
+  left: 20px;
+  bottom: 95px;
+  z-index: 10;
+  max-width: min(450px, calc(100vw - 40px));
+  padding: 13px 16px;
+  border: 1px solid #dfcda3;
+  background: #fff8e9;
+  color: #725b31;
+  font-size: 12px;
+  line-height: 1.7;
+  border-radius: 4px;
+}

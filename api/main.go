@@ -2,12 +2,13 @@ package main
 
 import (
 	"context"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"io"
 	"log"
 	"net/http"
 	"os"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func main() {
@@ -20,16 +21,21 @@ func main() {
 		if err == nil {
 			err = db.Ping(ctx)
 		}
+		if err == nil {
+			_, err = db.Exec(ctx, localSessionsSQL)
+		}
 		cancel()
 
 		if err != nil {
-			log.Fatal("Could not connect to local PostgreSQL")
+			log.Fatal("Could not initialize local PostgreSQL")
 		}
 		defer db.Close()
 
-		auth := localAuth{db: db}
+		auth := localAuth{db: db, secureCookies: os.Getenv("EXAMSIM_COOKIE_SECURE") == "true"}
 		mux.HandleFunc("POST /api/auth/signup", auth.signup)
 		mux.HandleFunc("POST /api/auth/login", auth.login)
+		mux.HandleFunc("POST /api/auth/logout", auth.logout)
+		mux.HandleFunc("GET /api/me", auth.me)
 	}
 
 	addr := os.Getenv("EXAMSIM_API_ADDR")
@@ -38,8 +44,9 @@ func main() {
 	}
 
 	server := &http.Server{
-		Addr:              addr,
-		Handler:           mux,
+		Addr: addr,
+		// Reject cross-origin browser writes, including login and logout requests.
+		Handler:           http.NewCrossOriginProtection().Handler(mux),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
