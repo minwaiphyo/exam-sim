@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/minwaiphyo/exam-sim/api/internal/dbgen"
 	"golang.org/x/crypto/argon2"
 )
 
@@ -97,11 +98,7 @@ func (a localAuth) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var salt, storedHash []byte
-	err := a.db.QueryRow(r.Context(), `
-		SELECT password_salt, password_hash
-		FROM local_accounts WHERE email = $1
-	`, input.Email).Scan(&salt, &storedHash)
+	account, err := dbgen.New(a.db).GetLocalAccountCredentials(r.Context(), input.Email)
 
 	if errors.Is(err, pgx.ErrNoRows) {
 		http.Error(w, "Invalid email or password", http.StatusUnauthorized)
@@ -111,7 +108,7 @@ func (a localAuth) login(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Could not check credentials", http.StatusInternalServerError)
 		return
 	}
-	if subtle.ConstantTimeCompare(hashPassword(input.Password, salt), storedHash) != 1 {
+	if subtle.ConstantTimeCompare(hashPassword(input.Password, account.PasswordSalt), account.PasswordHash) != 1 {
 		http.Error(w, "Invalid email or password", http.StatusUnauthorized)
 		return
 	}
