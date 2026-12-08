@@ -1,6 +1,6 @@
 # Developer setup
 
-This guide starts the current application locally: React frontend, Go API, and PostgreSQL. Account creation and login use the real API and database. Exam content and responses use browser-stored mock data; PDF conversion is not implemented.
+ExamSim runs locally with a React frontend, a Go API, and PostgreSQL. The dashboard and exam attempts use the Go API. PDF uploads still use the browser prototype. Opening `/exam` directly still opens the browser-only prototype.
 
 ## What runs where
 

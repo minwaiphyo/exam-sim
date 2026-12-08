@@ -1,19 +1,21 @@
 import { Icon } from './Icon'
-import { solutions } from '../exam/fixtures'
+import type { Solution } from '../exam/attemptApi'
 import type { Question, Response } from '../exam/types'
 
 export function QuestionRenderer({
   question,
+  solution,
   response,
   review,
   update,
 }: {
   question: Question
+  solution?: Solution
   response: Response | undefined
   review: boolean
   update: (patch: Partial<Response>) => void
 }) {
-  const solution = solutions[question.id]
+  const correctOptions = question.choices?.filter((choice) => solution?.correctChoiceIds.includes(choice.id)) ?? []
   const value = response?.value ?? ''
   return (
     <>
@@ -58,7 +60,7 @@ export function QuestionRenderer({
                     }
                   />
                   <span className="choice-letter">
-                    {choice.id.toUpperCase()}
+                    {(choice.label ?? choice.id.toUpperCase())}
                   </span>
                   <span className="choice-text">{choice.text}</span>
                   {selected && (
@@ -70,7 +72,7 @@ export function QuestionRenderer({
                 {!selected && !review && (
                   <button
                     className="eliminate-button"
-                    aria-label={`${eliminated ? 'Restore' : 'Eliminate'} option ${choice.id.toUpperCase()}`}
+                    aria-label={`${eliminated ? 'Restore' : 'Eliminate'} option ${(choice.label ?? choice.id.toUpperCase())}`}
                     aria-pressed={Boolean(eliminated)}
                     onClick={() =>
                       update({
@@ -119,7 +121,7 @@ export function QuestionRenderer({
             <span>
               {review
                 ? 'Read-only response'
-                : 'Plain text · autosaved on this device'}
+                : 'Plain text · autosaved'}
             </span>
             <span>{value.length.toLocaleString()} / 10,000 characters</span>
           </div>
@@ -128,16 +130,12 @@ export function QuestionRenderer({
       {review && (
         <section className="solution-card" aria-label="Solution">
           <div className="eyebrow">
-            {solution.choice
-              ? value === solution.choice
-                ? 'CORRECT ANSWER'
-                : `CORRECT ANSWER: ${solution.choice.toUpperCase()}`
-              : 'SAMPLE RESPONSE · NOT AUTO-GRADED'}
+            {correctOptions.length
+              ? `CORRECT ANSWER: ${correctOptions.map((choice) => choice.label ?? choice.id.toUpperCase()).join(', ')}`
+              : solution?.modelAnswer || solution?.explanation ? 'SAMPLE RESPONSE' : 'ANSWER KEY UNAVAILABLE'}
           </div>
-          <p>{solution.explanation}</p>
-          <small>
-            Source: ExamSim demo answer key · Question {question.id.slice(1)}
-          </small>
+          {solution?.modelAnswer && <p>{solution.modelAnswer}</p>}
+          {solution?.explanation && <p>{solution.explanation}</p>}
         </section>
       )}
     </>

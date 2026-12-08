@@ -1,12 +1,12 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Brand } from '../components/Brand'
 import { Icon } from '../components/Icon'
 import { Modal } from '../components/Modal'
 import { UploadPaperDialog } from '../components/UploadPaperDialog'
-import { defaultSettings } from '../exam/fixtures'
-import { attemptStorageKey, mockExamApi } from '../exam/mockApi'
-import type { Attempt, ExamSettings } from '../exam/types'
+import { attemptApi, attemptURL } from '../exam/attemptApi'
+import type { ExamSettings } from '../exam/types'
 import { mockLibrary } from '../library/mockLibrary'
+import { dashboardApi, type AttemptSummary, type ExamDetail, type ExamListItem } from '../library/dashboardApi'
 import {
   conversionProgress,
   fileSizeLabel,
@@ -19,17 +19,36 @@ import '../dashboard.css'
 
 const PdfReference = lazy(() => import('../components/PdfReference'))
 const groups: PaperStatus[] = ['ready', 'converting', 'needs_review', 'failed']
+const questionTypeLabels = {
+  multiple_choice: 'Multiple choice',
+  short_answer: 'Short answer',
+}
+
+type DashboardPaper = {
+  id: string
+  title: string
+  course: string | null
+  demo: boolean
+  questionCount?: number
+  durationMinutes: number
+  status: PaperStatus
+} & (
+  | { server: ExamListItem; local?: never }
+  | { local: Paper; server?: never }
+)
 
 function SettingsDialog({
-  paper,
+  initialSettings,
+  availableTools,
   onClose,
   onSave,
 }: {
-  paper: Paper
+  initialSettings: ExamSettings
+  availableTools: ExamDetail['availableTools']
   onClose: () => void
   onSave: (settings: ExamSettings) => Promise<void>
 }) {
-  const [settings, setSettings] = useState(paper.settings)
+  const [settings, setSettings] = useState(initialSettings)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   return (
@@ -41,8 +60,8 @@ function SettingsDialog({
           try {
             await onSave(settings)
             onClose()
-          } catch {
-            setError('Settings could not be saved. Please try again.')
+          } catch (cause) {
+            setError(cause instanceof Error ? cause.message : 'Settings could not be saved. Please try again.')
           } finally {
             setSaving(false)
           }
@@ -63,7 +82,7 @@ function SettingsDialog({
                 })
               }
             >
-              {[1, 30, 60, 90, 120].map((minutes) => (
+              {[...new Set([1, 30, 60, 90, 120, initialSettings.durationMinutes])].sort((a, b) => a - b).map((minutes) => (
                 <option key={minutes} value={minutes}>
                   {minutes} minutes
                 </option>
@@ -74,18 +93,21 @@ function SettingsDialog({
             [
               {
                 key: 'backwardNavigation',
+                disabled: false,
                 title: 'Allow backward navigation',
                 help: 'Revisit questions during the assessment.',
               },
               {
                 key: 'basicCalculator',
                 title: 'Enable basic calculator',
-                help: 'Available from the Tool Kit.',
+                help: availableTools.basicCalculator ? 'Available from the Tool Kit.' : 'No calculator is available for this exam.',
+                disabled: !availableTools.basicCalculator,
               },
               {
                 key: 'referenceSheet',
                 title: 'Include reference sheet',
-                help: 'Use the demo CS101 quick-reference PDF.',
+                help: availableTools.referenceSheet ? 'Open the reference PDF during the assessment.' : 'No reference sheet is attached.',
+                disabled: !availableTools.referenceSheet,
               },
             ] as const
           ).map((setting) => (
@@ -93,6 +115,7 @@ function SettingsDialog({
               <input
                 type="checkbox"
                 checked={settings[setting.key]}
+                disabled={setting.disabled || saving}
                 onChange={(event) =>
                   setSettings({
                     ...settings,
@@ -126,127 +149,195 @@ function SettingsDialog({
 }
 
 export function DashboardPage({ email }: { email: string }) {
-  const [papers, setPapers] = useState<Paper[]>([])
+  const [exams, setExams] = useState<ExamListItem[]>([])
+  const [localPapers, setLocalPapers] = useState<Paper[]>([])
   const [selectedId, setSelectedId] = useState(() => {
     try {
-      return (
-        sessionStorage.getItem(
-          `examsim.selected-paper:${encodeURIComponent(email)}`,
-        ) ?? 'cs101-practice'
-      )
+      const saved = sessionStorage.getItem(`examsim.selected-paper:${encodeURIComponent(email)}`)
+      return saved ?? ''
     } catch {
-      return 'cs101-practice'
+      return ''
     }
   })
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('all')
   const [now, setNow] = useState(Date.now())
+  const [localSource, setLocalSource] = useState<{ id: string; url: string }>()
   const [error, setError] = useState('')
-  const [loading, setLoading] = useState(true)
+  const [listError, setListError] = useState('')
+  const [loadingExams, setLoadingExams] = useState(true)
+  const [loadingLocal, setLoadingLocal] = useState(true)
+  const [listRequest, setListRequest] = useState(0)
+  const [detailRequest, setDetailRequest] = useState(0)
+  const [examDetail, setExamDetail] = useState<
+    { id: string; data: ExamDetail } | { id: string; error: string }
+  >()
   const [modal, setModal] = useState<
-    'upload' | 'source' | 'settings' | 'review' | 'help' | 'retry' | null
+    'upload' | 'source' | 'settings' | 'review' | 'help' | 'retry' | 'history' | null
   >(null)
-  const [localSource, setLocalSource] = useState<{
-    paperId: string
-    url: string
-  } | null>(null)
-  const [existing, setExisting] = useState<Attempt | null>(null)
+  const [starting, setStarting] = useState(false)
+  const startRequest = useRef(false)
+  const startKey = useRef<{ examId: string; key: string } | null>(null)
 
-  const load = async () => {
-    try {
-      setPapers(await mockLibrary.list())
-      setError('')
-    } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : 'Your papers could not be loaded.',
-      )
-    } finally {
-      setLoading(false)
-    }
-  }
   useEffect(() => {
-    void load()
-    try {
-      if (localStorage.getItem(attemptStorageKey()))
-        setExisting(mockExamApi.load().attempt)
-    } catch {
-      /* The exam screen reports invalid attempt storage. */
-    }
-    const tick = setInterval(() => {
-      setNow(Date.now())
-      try {
-        if (localStorage.getItem(attemptStorageKey())) {
-          void mockExamApi
-            .synchronize()
-            .then((snapshot) => setExisting(snapshot.attempt))
-            .catch(() => {})
-        }
-      } catch {
-        /* The exam screen reports storage failures. */
-      }
-    }, 500)
-    return () => clearInterval(tick)
+    const controller = new AbortController()
+    dashboardApi.list(controller.signal)
+      .then((items) => {
+        if (!controller.signal.aborted) setExams(items)
+      })
+      .catch((cause: unknown) => {
+        if (!controller.signal.aborted)
+          setListError(cause instanceof Error ? cause.message : 'Your exams could not be loaded.')
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoadingExams(false)
+      })
+    return () => controller.abort()
+  }, [listRequest])
+
+  useEffect(() => {
+    let mounted = true
+    mockLibrary.list().then((items) => {
+      if (mounted) setLocalPapers(items.filter((item) => !item.demo))
+    }).catch((cause: unknown) => {
+      if (mounted) setError(cause instanceof Error ? cause.message : 'Unable to load local PDFs.')
+    }).finally(() => {
+      if (mounted) setLoadingLocal(false)
+    })
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => { mounted = false; clearInterval(timer) }
   }, [])
-  const selected = papers.find((paper) => paper.id === selectedId) ?? papers[0]
-  const sourceUrl = selected?.file
-    ? localSource?.paperId === selected.id
-      ? localSource.url
-      : ''
-    : (selected?.sourceUrl ?? '')
+
+  const loading = loadingExams || loadingLocal
+  const papers: DashboardPaper[] = [
+    ...exams.map((item) => ({
+      id: item.id,
+      title: item.title,
+      course: item.course,
+      demo: item.isDemo,
+      questionCount: item.questionCount,
+      durationMinutes: item.durationMinutes,
+      status: 'ready' as const,
+      server: item,
+    })),
+    ...localPapers.filter((paper) => !exams.some((exam) => exam.id === paper.id)).map((paper) => ({
+      id: paper.id,
+      title: paper.title,
+      course: paper.course,
+      demo: paper.demo,
+      questionCount: paper.questionCount,
+      durationMinutes: paper.settings.durationMinutes,
+      status: paperStatus(paper, now),
+      local: paper,
+    })),
+  ]
+  const selected = papers.find((paper) => paper.id === selectedId) ?? (loading ? undefined : papers[0])
+  const localPaper = selected?.local
+  const selectedExam = selected?.server
+  const serverExamId = selectedExam?.id
+  const detail = serverExamId && examDetail?.id === serverExamId && 'data' in examDetail
+    ? examDetail.data
+    : undefined
+  const detailError = serverExamId && examDetail?.id === serverExamId && 'error' in examDetail
+    ? examDetail.error
+    : undefined
+
   useEffect(() => {
-    if (!selected) return
-    if (selected.file) {
-      const url = URL.createObjectURL(selected.file)
-      setLocalSource({ paperId: selected.id, url })
-      return () => URL.revokeObjectURL(url)
-    }
-    setLocalSource(null)
-  }, [selected?.id, selected?.file, selected?.sourceUrl])
+    if (!serverExamId) return
+    const controller = new AbortController()
+    dashboardApi.get(serverExamId, controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted) setExamDetail({ id: serverExamId, data })
+      })
+      .catch((cause: unknown) => {
+        if (!controller.signal.aborted)
+          setExamDetail({
+            id: serverExamId,
+            error: cause instanceof Error ? cause.message : 'This exam could not be loaded.',
+          })
+      })
+    return () => controller.abort()
+  }, [serverExamId, detailRequest])
+
+  const filename = localPaper?.filename ?? detail?.sourcePdf?.filename
+  const localFile = localPaper?.file
+  const localId = localPaper?.id
+  useEffect(() => {
+    if (!localId || !localFile) return
+    const url = URL.createObjectURL(localFile)
+    setLocalSource({ id: localId, url })
+    return () => URL.revokeObjectURL(url)
+  }, [localFile, localId])
+  const sourceUrl = localFile
+    ? localSource?.id === localId ? localSource?.url : undefined
+    : localPaper?.sourceUrl ?? detail?.sourcePdf?.url
 
   const visible = papers.filter(
     (paper) =>
-      `${paper.title} ${paper.filename} ${paper.course}`
+      `${paper.title} ${paper.local?.filename ?? ''} ${paper.course ?? ''}`
         .toLowerCase()
         .includes(query.toLowerCase()) &&
-      (filter === 'all' || paperStatus(paper, now) === filter),
+      (filter === 'all' || paper.status === filter),
   )
-  const status = selected ? paperStatus(selected, now) : 'ready'
-  const isSample = selected?.id === 'cs101-practice'
-  const active =
-    isSample && existing?.status === 'in_progress' && existing.deadlineAt > now
-      ? existing
-      : null
-  const completed =
-    isSample && existing?.status === 'submitted' ? existing : null
-  const settings = active?.settings ?? selected?.settings ?? defaultSettings
-  const progress = selected ? conversionProgress(selected, now) : 0
-  const updatePaper = async (paper: Paper) => {
-    await mockLibrary.save(paper)
-    setPapers((current) =>
-      current.map((item) => (item.id === paper.id ? paper : item)),
-    )
-  }
-  const startExam = (fresh = false) => {
+  const status = selected?.status ?? 'ready'
+  const canOpen = Boolean(detail && selectedExam)
+  const active = selectedExam?.activeAttempt
+  const completed = !active && selectedExam?.latestAttempt?.status === 'submitted'
+  const settings = active?.settings ?? detail?.settings
+  const progress = localPaper ? conversionProgress(localPaper, now) : 0
+
+  const retryConversion = async (id: string) => {
     try {
-      if (fresh || (!active && !completed)) mockExamApi.start(settings)
-      window.location.assign('/exam')
+      const paper = localPapers.find((item) => item.id === id)
+      if (!paper) return
+      const updated: Paper = { ...paper, status: 'converting', conversionStartedAt: Date.now(), error: undefined }
+      await mockLibrary.save(updated)
+      setLocalPapers((current) => current.map((paper) => paper.id === id ? updated : paper))
     } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : 'The attempt could not be started.',
-      )
+      setError(cause instanceof Error ? cause.message : 'Conversion could not be restarted.')
     }
   }
-  const selectPaper = (paper: Paper) => {
-    setSelectedId(paper.id)
+
+  const saveSettings = async (id: string, next: ExamSettings) => {
+    const { examId, ...saved } = await dashboardApi.saveSettings(id, next)
+    setExams((current) =>
+      current.map((item) =>
+        item.id === examId ? { ...item, durationMinutes: saved.durationMinutes } : item,
+      ),
+    )
+    setExamDetail((current) =>
+      current?.id === examId && 'data' in current
+        ? { id: examId, data: { ...current.data, settings: saved } }
+        : current,
+    )
+  }
+
+  const startExam = async (fresh = false) => {
+    if (!selectedExam || !canOpen || startRequest.current) return
+    const previous = !fresh && (active ?? selectedExam.latestAttempt)
+    if (previous) {
+      window.location.assign(attemptURL(previous.id))
+      return
+    }
+    startRequest.current = true
+    setStarting(true)
+    setError('')
     try {
-      sessionStorage.setItem(
-        `examsim.selected-paper:${encodeURIComponent(email)}`,
-        paper.id,
-      )
+      if (startKey.current?.examId !== selectedExam.id) startKey.current = { examId: selectedExam.id, key: crypto.randomUUID() }
+      const attempt = await attemptApi.start(selectedExam.id, startKey.current.key)
+      window.location.assign(attemptURL(attempt.id))
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'The attempt could not be started.')
+    } finally {
+      setStarting(false)
+      startRequest.current = false
+    }
+  }
+
+  const selectPaper = (id: string) => {
+    setSelectedId(id)
+    try {
+      sessionStorage.setItem(`examsim.selected-paper:${encodeURIComponent(email)}`, id)
     } catch {
       /* Selection persistence is optional. */
     }
@@ -338,7 +429,7 @@ export function DashboardPage({ email }: { email: string }) {
           ) : (
             groups.map((group) => {
               const items = visible.filter(
-                (paper) => paperStatus(paper, now) === group,
+                (paper) => paper.status === group,
               )
               return (
                 items.length > 0 && (
@@ -355,7 +446,7 @@ export function DashboardPage({ email }: { email: string }) {
                         aria-current={
                           paper.id === selected?.id ? 'true' : undefined
                         }
-                        onClick={() => selectPaper(paper)}
+                        onClick={() => selectPaper(paper.id)}
                       >
                         <span className="paper-item-icon">
                           <Icon name="file" size={21} />
@@ -368,18 +459,18 @@ export function DashboardPage({ email }: { email: string }) {
                           <strong>{paper.title}</strong>
                           <span className="paper-item-meta">
                             {group === 'ready'
-                              ? `${paper.questionCount} questions · ${paper.settings.durationMinutes} min`
-                              : group === 'converting'
-                                ? `Converting PDF · ${conversionProgress(paper, now)}%`
+                              ? `${paper.questionCount} questions · ${paper.durationMinutes} min`
+                              : group === 'converting' && paper.local
+                                ? `Converting PDF · ${conversionProgress(paper.local, now)}%`
                                 : group === 'needs_review'
                                   ? 'Check questions before practising'
                                   : 'Conversion needs your attention'}
                           </span>
-                          {group === 'converting' && (
+                          {group === 'converting' && paper.local && (
                             <span className="mini-progress">
                               <span
                                 style={{
-                                  width: `${conversionProgress(paper, now)}%`,
+                                  width: `${conversionProgress(paper.local, now)}%`,
                                 }}
                               />
                             </span>
@@ -429,12 +520,18 @@ export function DashboardPage({ email }: { email: string }) {
       </aside>
 
       <main className="dashboard-main" id="dashboard-main">
-        {error && (
+        {(listError || error) && (
           <div className="error-banner" role="alert">
-            {error}
-            <button className="text-button" onClick={() => void load()}>
-              Try again
-            </button>
+            {listError || error}
+            {listError && (
+              <button className="text-button" onClick={() => {
+                setListError('')
+                setLoadingExams(true)
+                setListRequest((request) => request + 1)
+              }}>
+                Try again
+              </button>
+            )}
           </div>
         )}
         {selected && (
@@ -442,27 +539,23 @@ export function DashboardPage({ email }: { email: string }) {
             <div className="dashboard-breadcrumb">
               <span>My papers</span>
               <Icon name="chevronRight" size={13} />
-              <span>{selected.course}</span>
+              <span>{selected.course ?? selected.title}</span>
             </div>
             <section className="paper-overview">
               <div>
                 <span className="paper-overline">
-                  {selected.course} <span>·</span>{' '}
-                  {selected.demo ? 'SAMPLE PAPER' : 'YOUR UPLOADED PAPER'}
+                  {selected.course && <>{selected.course} <span>·</span>{' '}</>}
+                  {selected.demo ? 'SAMPLE PAPER' : localPaper ? 'YOUR UPLOADED PAPER' : 'YOUR PAPER'}
                 </span>
                 <h1>{selected.title}</h1>
-                <p>
-                  <Icon name="file" size={15} />
-                  {selected.filename}
-                  <span>·</span>
-                  {fileSizeLabel(selected.size)}
-                  {selected.pageCount && (
-                    <>
-                      <span>·</span>
-                      {selected.pageCount} pages
-                    </>
-                  )}
-                </p>
+                {filename && (
+                  <p>
+                    <Icon name="file" size={15} />
+                    {filename}
+                    {localPaper && <><span>·</span>{fileSizeLabel(localPaper.size)}</>}
+                    {localPaper?.pageCount && <><span>·</span>{localPaper.pageCount} pages</>}
+                  </p>
+                )}
               </div>
               {!completed && (
                 <span className={`paper-status-pill ${status}`}>
@@ -472,7 +565,19 @@ export function DashboardPage({ email }: { email: string }) {
               )}
             </section>
 
-            {status === 'ready' ? (
+            {selectedExam && !detail ? (
+              detailError ? (
+                <div className="error-banner" role="alert">
+                  {detailError}
+                  <button className="text-button" onClick={() => {
+                    setExamDetail(undefined)
+                    setDetailRequest((request) => request + 1)
+                  }}>
+                    Try again
+                  </button>
+                </div>
+              ) : <p role="status">Loading exam details…</p>
+            ) : status === 'ready' && settings ? (
               <>
                 <section className="assessment-settings">
                   <div className="dashboard-section-heading">
@@ -537,21 +642,19 @@ export function DashboardPage({ email }: { email: string }) {
                         <dt>Questions</dt>
                         <dd>{selected.questionCount}</dd>
                       </div>
-                      <div>
-                        <dt>Question types</dt>
-                        <dd>Multiple choice, short answer</dd>
-                      </div>
-                      <div>
-                        <dt>Paper version</dt>
-                        <dd>Version 1</dd>
-                      </div>
+                      {detail && detail.questionTypes.length > 0 && (
+                        <div>
+                          <dt>Question types</dt>
+                          <dd>{detail.questionTypes.map((type) => questionTypeLabels[type]).join(', ')}</dd>
+                        </div>
+                      )}
                       <div>
                         <dt>Layout</dt>
                         <dd>Examplify</dd>
                       </div>
                       <div>
                         <dt>Grading</dt>
-                        <dd>MCQ score + answer review</dd>
+                        <dd>Answer review · MCQ score when a key is available</dd>
                       </div>
                     </dl>
                   </section>
@@ -564,7 +667,7 @@ export function DashboardPage({ email }: { email: string }) {
                       </li>
                       <li>
                         <Icon name="check" size={16} />
-                        <span>Your responses save as you work.</span>
+                        <span>Responses save as you work.</span>
                       </li>
                       <li>
                         <Icon name="check" size={16} />
@@ -573,8 +676,7 @@ export function DashboardPage({ email }: { email: string }) {
                     </ul>
                     {active && (
                       <p className="active-attempt-note">
-                        Your attempt timer is still running. Resume to continue
-                        with its original settings.
+                        This attempt has its original settings and deadline.
                       </p>
                     )}
                   </section>
@@ -592,24 +694,24 @@ export function DashboardPage({ email }: { email: string }) {
                           : 'Ready when you are.'}
                     </h2>
                     <p>
-                      {active
-                        ? 'Your saved responses and original deadline will be restored.'
-                        : completed
-                          ? 'Review your submitted answers and available solutions.'
-                          : 'Settle in, check your settings, and start your practice assessment.'}
+                      {active ? 'Resume your saved responses with the original deadline.'
+                        : completed ? 'Review your submitted responses.' : 'Check your settings, then start the assessment.'}
                     </p>
                   </div>
                   <div className="dashboard-start-actions">
+                    {selectedExam?.latestAttempt && <button className="button secondary" onClick={() => setModal('history')}>Attempt history</button>}
                     {completed ? (
                       <>
                         <button
                           className="button secondary"
+                          disabled={!canOpen || starting}
                           onClick={() => startExam()}
                         >
                           Review attempt
                         </button>
                         <button
                           className="button primary"
+                          disabled={!canOpen || starting}
                           onClick={() => setModal('retry')}
                         >
                           <Icon name="reset" size={16} />
@@ -619,6 +721,7 @@ export function DashboardPage({ email }: { email: string }) {
                     ) : (
                       <button
                         className="button primary"
+                        disabled={!canOpen || starting}
                         onClick={() => startExam()}
                       >
                         {active ? 'Resume assessment' : 'Start assessment'}
@@ -628,7 +731,7 @@ export function DashboardPage({ email }: { email: string }) {
                   </div>
                 </div>
               </>
-            ) : (
+            ) : localPaper && (
               <section className={`conversion-card ${status}`}>
                 <div className="conversion-card-heading">
                   <span className="conversion-state-icon">
@@ -656,7 +759,7 @@ export function DashboardPage({ email }: { email: string }) {
                         ? 'Preparing your PDF for an editable practice assessment.'
                         : status === 'needs_review'
                           ? 'Check the questions, answer choices, and diagrams before starting an exam.'
-                          : selected.error}
+                          : localPaper.error}
                     </p>
                   </div>
                 </div>
@@ -678,8 +781,7 @@ export function DashboardPage({ email }: { email: string }) {
                       aria-label="PDF conversion progress"
                     />
                     <p className="conversion-small-note">
-                      You can select another paper while this runs. Progress is
-                      simulated in this demo.
+                      You can select another paper while the browser simulates conversion.
                     </p>
                   </>
                 )}
@@ -688,8 +790,8 @@ export function DashboardPage({ email }: { email: string }) {
                     <div className="review-checklist">
                       <span>
                         <Icon name="file" size={17} />
-                        {selected.pageCount
-                          ? `${selected.pageCount} PDF pages`
+                        {localPaper.pageCount
+                          ? `${localPaper.pageCount} PDF pages`
                           : 'Original PDF preserved'}
                       </span>
                       <span>
@@ -698,9 +800,7 @@ export function DashboardPage({ email }: { email: string }) {
                       </span>
                     </div>
                     <p className="conversion-small-note">
-                      {selected.demo
-                        ? 'This sample shows the review stage of the import workflow.'
-                        : 'Your PDF has been added successfully. Editable question extraction and OCR require the backend; this demo does not generate questions from your file.'}
+                      This preview simulates conversion. The original PDF is available to view.
                     </p>
                     <button
                       className="button primary"
@@ -714,23 +814,11 @@ export function DashboardPage({ email }: { email: string }) {
                 {status === 'failed' && (
                   <>
                     <p className="conversion-small-note">
-                      Your source paper is still in the library. Retry to
-                      restart the demo conversion.
+                      Your original PDF is still available. You can retry conversion.
                     </p>
                     <button
                       className="button primary"
-                      onClick={() =>
-                        void updatePaper({
-                          ...selected,
-                          status: 'converting',
-                          conversionStartedAt: Date.now(),
-                          error: undefined,
-                        }).catch(() =>
-                          setError(
-                            'Conversion could not be restarted. Please try again.',
-                          ),
-                        )
-                      }
+                      onClick={() => void retryConversion(localPaper.id)}
                     >
                       <Icon name="reset" size={16} />
                       Retry conversion
@@ -747,11 +835,11 @@ export function DashboardPage({ email }: { email: string }) {
               </div>
               <div>
                 <h2>Original paper</h2>
-                <p>{selected.filename}</p>
+                <p>{filename}</p>
                 <small>
                   {sourceUrl
                     ? 'Keep the source close by to check diagrams, tables, and extracted text.'
-                    : 'This sample illustrates a library state. No source PDF is attached.'}
+                    : 'No source PDF is attached.'}
                 </small>
               </div>
               <button
@@ -771,8 +859,8 @@ export function DashboardPage({ email }: { email: string }) {
         <UploadPaperDialog
           onClose={() => setModal(null)}
           onUploaded={(paper) => {
-            setPapers((current) => [paper, ...current])
-            selectPaper(paper)
+            setLocalPapers((current) => [paper, ...current])
+            selectPaper(paper.id)
             setFilter('all')
             setQuery('')
           }}
@@ -783,7 +871,7 @@ export function DashboardPage({ email }: { email: string }) {
           <div className="reference-info">
             <span>
               <Icon name="file" size={16} />
-              {selected.filename}
+              {filename}
             </span>
             <span>Read only</span>
           </div>
@@ -798,14 +886,17 @@ export function DashboardPage({ email }: { email: string }) {
           </div>
         </Modal>
       )}
-      {modal === 'settings' && selected && (
+      {modal === 'settings' && detail && (
         <SettingsDialog
-          paper={selected}
+          key={detail.id}
+          initialSettings={detail.settings}
+          availableTools={detail.availableTools}
           onClose={() => setModal(null)}
-          onSave={(settings) => updatePaper({ ...selected, settings })}
+          onSave={(settings) => saveSettings(detail.id, settings)}
         />
       )}
-      {modal === 'retry' && completed && (
+      {modal === 'history' && selectedExam && <AttemptHistory examId={selectedExam.id} onClose={() => setModal(null)} />}
+      {modal === 'retry' && completed && canOpen && (
         <Modal
           title="Try this assessment again?"
           onClose={() => setModal(null)}
@@ -813,53 +904,29 @@ export function DashboardPage({ email }: { email: string }) {
           <div className="modal-body">
             <p>Start a fresh timed attempt using the current exam settings.</p>
             <p className="muted">
-              Starting again replaces your previous attempt and its responses.
+              Your previous attempt and its responses stay saved.
             </p>
           </div>
           <footer className="modal-footer">
             <button className="button secondary" onClick={() => setModal(null)}>
               Cancel
             </button>
-            <button className="button primary" onClick={() => startExam(true)}>
+            <button className="button primary" disabled={starting} onClick={() => void startExam(true)}>
               Start new attempt
             </button>
           </footer>
         </Modal>
       )}
-      {modal === 'review' && selected && (
+      {modal === 'review' && localPaper && (
         <Modal title="Review conversion" onClose={() => setModal(null)}>
           <div className="modal-body">
-            <span className="paper-status-pill needs_review">Needs review</span>
-            <h3 className="review-paper-title">{selected.title}</h3>
-            <p>
-              Compare the original PDF with the extracted questions, correct any
-              errors, then save the exam.
-            </p>
-            <div className="upload-explainer">
-              <Icon name="info" size={18} />
-              <p>
-                The conversion worker and question editor are not connected yet.
-                No editable questions have been generated from this paper.
-              </p>
-            </div>
-            <p className="muted">
-              You can preview your source PDF now, or try the ready-to-practise
-              CS101 sample.
-            </p>
+            <p>The browser simulates conversion and retains the original PDF for preview.</p>
           </div>
-          <footer className="modal-footer">
-            <button className="button secondary" onClick={() => setModal(null)}>
-              Close
-            </button>
-            {sourceUrl && (
-              <button
-                className="button primary"
-                onClick={() => setModal('source')}
-              >
-                View original PDF
-              </button>
-            )}
-          </footer>
+          {sourceUrl && (
+            <footer className="modal-footer">
+              <button className="button primary" onClick={() => setModal('source')}>View original PDF</button>
+            </footer>
+          )}
         </Modal>
       )}
       {modal === 'help' && (
@@ -876,8 +943,7 @@ export function DashboardPage({ email }: { email: string }) {
               <li>
                 <strong>Convert and check.</strong>
                 <p>
-                  The planned import worker extracts questions and uses OCR for
-                  scans. Review the result before practising.
+                  The browser simulates conversion and lets you preview the original PDF.
                 </p>
               </li>
               <li>
@@ -888,10 +954,6 @@ export function DashboardPage({ email }: { email: string }) {
                 </p>
               </li>
             </ol>
-            <p className="muted">
-              This prototype stores PDFs locally and simulates conversion. Start
-              the CS101 sample to try the working exam screen.
-            </p>
           </div>
           <footer className="modal-footer">
             <button className="button primary" onClick={() => setModal(null)}>
@@ -901,5 +963,35 @@ export function DashboardPage({ email }: { email: string }) {
         </Modal>
       )}
     </div>
+  )
+}
+
+function AttemptHistory({ examId, onClose }: { examId: string; onClose: () => void }) {
+  const [attempts, setAttempts] = useState<AttemptSummary[]>()
+  const [error, setError] = useState('')
+  useEffect(() => {
+    const controller = new AbortController()
+    attemptApi.history(examId, controller.signal).then(setAttempts).catch((cause: unknown) => {
+      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Unable to load attempt history.')
+    })
+    return () => controller.abort()
+  }, [examId])
+  return (
+    <Modal title="Attempt history" onClose={onClose}>
+      <div className="modal-body">
+        {error && <p role="alert">{error}</p>}
+        {!error && !attempts && <p role="status">Loading attempts…</p>}
+        {attempts?.length === 0 && <p>No attempts yet.</p>}
+        {attempts && attempts.length > 0 && <ul>
+          {attempts.map((attempt) => (
+            <li key={attempt.id}>
+              <a href={attemptURL(attempt.id)}>
+                {attempt.status === 'submitted' ? 'Review' : 'Resume'} attempt from {new Date(attempt.startedAt).toLocaleString()}
+              </a>
+            </li>
+          ))}
+        </ul>}
+      </div>
+    </Modal>
   )
 }
