@@ -1,6 +1,6 @@
 # Developer setup
 
-This guide starts the current application locally: React frontend, Go API, and PostgreSQL. Account creation and login use the real API and database. Exam content and responses use browser-stored mock data; PDF conversion is not implemented.
+ExamSim runs locally with a React frontend, a Go API, and PostgreSQL. The dashboard, exam attempts, and PDF imports use the Go API. Opening `/exam` directly still opens the browser-only prototype.
 
 ## What runs where
 
@@ -186,7 +186,7 @@ React changes reload through Vite. After changing Go source, SQL queries, migrat
 docker compose restart api
 ```
 
-The restart applies pending migrations and regenerates the Go query methods. Commit changes in `api/internal/dbgen/` together with their SQL inputs. Add new migration files for schema changes.
+The restart applies pending migrations and regenerates the Go query methods. After changing `api/Dockerfile.dev` or Compose settings, run `docker compose up -d --build api` to rebuild the image and apply the settings. Commit changes in `api/internal/dbgen/` together with their SQL inputs. Add new migration files for schema changes.
 
 After changing `compose.yaml` or `.env`, stop the Compose terminal with **Ctrl+C** and run `docker compose up api` again. Use `docker compose up --build api` after changing the development Dockerfile or `api/.sqlc-version`.
 

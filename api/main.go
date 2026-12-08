@@ -33,6 +33,13 @@ func main() {
 		mux.HandleFunc("POST /api/auth/login", auth.login)
 		mux.HandleFunc("POST /api/auth/logout", auth.logout)
 		mux.HandleFunc("GET /api/me", auth.me)
+		auth.registerDashboardRoutes(mux)
+		auth.registerAttemptRoutes(mux)
+		if dir := os.Getenv("EXAMSIM_PDF_DIR"); dir != "" {
+			if err := auth.registerImportRoutes(mux, dir); err != nil {
+				log.Fatalf("Could not initialize PDF storage: %v", err)
+			}
+		}
 	}
 
 	addr := os.Getenv("EXAMSIM_API_ADDR")

@@ -11,3 +11,13 @@ Migration `00006_pdf_import_schema.sql` adds the storage and conversion model fo
 | `question_sources` | A prompt or solution source page, with optional location and crop key. Composite foreign keys pin the source to a specific attachment on the same exam as the question. |
 
 A failed import keeps its document rows and job history. Retrying creates a new job for the same inputs. Replacing PDFs is a new import. Remove old draft source references before replacing an attachment they reference, then regenerate them from the new inputs.
+
+## Import implementation
+
+- The upload and preview endpoints store document metadata in PostgreSQL and preserve the original PDF in the private Docker `pdf_data` volume.
+- The Go worker claims jobs, updates progress, and writes extracted questions, choices, and source pages before marking conversion complete.
+- The dashboard displays real conversion states and lets students correct a draft before publishing.
+
+## Local conversion
+
+Rebuild the API image once with `docker compose up -d --build api` to install Poppler and Tesseract. Each PDF can be up to 20 MB and 80 pages. Poppler extracts embedded text first. Pages without text are rendered and read with English OCR. Conversion recognizes numbered question lines and lettered choices. A simple numbered answer key can supply correct choices and model responses. Unnumbered pages become short-answer drafts. The editor supports corrections to extracted fields. Diagrams, complex layouts, and question splitting may require a better source PDF.

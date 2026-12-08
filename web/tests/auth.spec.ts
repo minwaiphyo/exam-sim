@@ -1,4 +1,9 @@
 import { expect, test } from '@playwright/test'
+import { mockDashboardApi } from './dashboard-api-mock'
+
+test.beforeEach(async ({ page }) => {
+  await mockDashboardApi(page)
+})
 
 const email = 'student@example.test'
 const attemptKey = 'examsim.mock.v1:' + encodeURIComponent(email)

@@ -1,4 +1,4 @@
-export type Choice = { id: string; text: string }
+export type Choice = { id: string; text: string; label?: string }
 export type Question = {
   id: string
   type: 'multiple_choice' | 'short_answer'
