@@ -6,7 +6,8 @@ type Mode = 'login' | 'signup'
 export default function AuthPage() {
   const [mode, setMode] = useState<Mode>('login')
   const parameters = new URLSearchParams(window.location.search)
-  const next = parameters.get('next') === '/exam' ? '/exam' : '/'
+  const requested = parameters.get('next') ?? ''
+  const next = /^\/exam(?:\?attempt=[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?$/i.test(requested) ? requested : '/'
   const [message, setMessage] = useState(
     parameters.has('expired')
       ? 'Your session expired. Sign in again to continue. Your saved responses stay on this device and your exam timer keeps running.'

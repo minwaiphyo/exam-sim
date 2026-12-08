@@ -11,8 +11,10 @@ import { Brand } from '../components/Brand'
 import { Modal } from '../components/Modal'
 import { QuestionRenderer } from '../components/QuestionRenderer'
 import { ToolKit, formatTime } from '../components/ToolKit'
-import { exam, questions, solutions } from '../exam/fixtures'
-import type { ExamSettings } from '../exam/types'
+import { exam, questions as demoQuestions, solutions as demoSolutions } from '../exam/fixtures'
+import { useServerExamSession } from '../exam/useServerExamSession'
+import type { Solution } from '../exam/attemptApi'
+import type { ExamSettings, Question } from '../exam/types'
 import { useExamSession } from '../exam/useExamSession'
 
 type Filter = 'all' | 'unanswered' | 'flagged'
@@ -120,7 +122,41 @@ function DemoSettings({
 }
 
 export function ExamSessionPage() {
+  const id = new URLSearchParams(window.location.search).get('attempt')
+  return id ? <ServerExam key={id} id={id} /> : <PreviewExam />
+}
+
+function PreviewExam() {
   const session = useExamSession()
+  const solutions = Object.fromEntries(Object.entries(demoSolutions).map(([id, solution]) => [id, {
+    correctChoiceIds: solution.choice ? [solution.choice] : [], explanation: solution.explanation,
+  }]))
+  return <ExamPlayer session={session} questions={demoQuestions} solutions={solutions} title="CS101 demo" reference={exam.referenceUrl} preview />
+}
+
+function ServerExam({ id }: { id: string }) {
+  const session = useServerExamSession(id)
+  const solutions = Object.fromEntries(session.player?.questions.flatMap((question) =>
+    question.solution ? [[question.id, question.solution]] : [],
+  ) ?? [])
+  return <ExamPlayer session={session} questions={session.player?.questions ?? []} solutions={solutions}
+    title={session.player?.title ?? 'Practice assessment'} reference={session.player?.referenceSheetUrl} />
+}
+
+type Session = Omit<ReturnType<typeof useExamSession>, 'navigate' | 'restart' | 'sync'> & {
+  navigate: (index: number) => boolean | Promise<boolean>
+  restart: (settings: ExamSettings) => boolean | Promise<boolean>
+  resolveConflict?: (keepLocal: boolean) => void
+}
+
+function ExamPlayer({ session, questions, solutions, title, reference, preview = false }: {
+  session: Session
+  questions: Question[]
+  solutions: Record<string, Solution>
+  title: string
+  reference?: string | null
+  preview?: boolean
+}) {
   const [toolkitOpen, setToolkitOpen] = useState(true)
   const [menuOpen, setMenuOpen] = useState(false)
   const [filterOpen, setFilterOpen] = useState(false)
@@ -156,7 +192,7 @@ export function ExamSessionPage() {
       window.removeEventListener('keydown', escape)
     }
   }, [menuOpen, filterOpen])
-  if (!session.snapshot)
+  if (!session.snapshot || !questions.length)
     return (
       <main className="loading-screen">
         <h1>ExamSim</h1>
@@ -185,9 +221,9 @@ export function ExamSessionPage() {
         ? !responses[q.id]?.value.trim()
         : responses[q.id]?.flagged),
   )
-  const mcqs = questions.filter((q) => q.type === 'multiple_choice')
+  const mcqs = questions.filter((q) => q.type === 'multiple_choice' && solutions[q.id]?.correctChoiceIds.length)
   const correct = mcqs.filter(
-    (q) => attempt.answers[q.id]?.value === solutions[q.id].choice,
+    (q) => solutions[q.id].correctChoiceIds.includes(attempt.answers[q.id]?.value),
   ).length
   const navigationBlocked =
     !freeNavigation && (!session.online || pendingCount > 0)
@@ -201,11 +237,11 @@ export function ExamSessionPage() {
           : 'Offline · responses stored on this device'
         : pendingCount
           ? session.saving
-            ? 'Saving to demo…'
+            ? 'Saving responses…'
             : 'Saved on this device · sync pending'
           : attempt.savedAt
-            ? 'Saved to demo · this browser only'
-            : 'Responses save automatically · demo'
+            ? preview ? 'Saved to demo · this browser only' : 'Responses saved'
+            : preview ? 'Responses save automatically · demo' : 'Responses save automatically'
   const goNext = () => {
     if (attempt.currentIndex === questions.length - 1) {
       setModal('submit')
@@ -240,7 +276,7 @@ export function ExamSessionPage() {
           </button>
           {menuOpen && (
             <div className="controls-menu" id="exam-controls">
-              {attempt.settings.referenceSheet && (
+              {attempt.settings.referenceSheet && reference && (
                 <button
                   onClick={() => {
                     setModal('reference')
@@ -262,16 +298,16 @@ export function ExamSessionPage() {
                   Submit exam
                 </button>
               )}
-              <button
-                onClick={() => {
-                  setModal('settings')
+              {(preview || review) && (
+                <button onClick={() => {
                   setMenuOpen(false)
-                }}
-              >
-                <Icon name="reset" size={18} />
-                New demo attempt
-              </button>
-              <p>Practice mode · stored in this browser</p>
+                  if (preview) setModal('settings')
+                  else void session.restart(attempt.settings)
+                }}>
+                  <Icon name="reset" size={18} />
+                  {preview ? 'New demo attempt' : 'Start a new attempt'}
+                </button>
+              )}
               <a className="return-dashboard" href="/">
                 Return to dashboard <Icon name="chevronRight" size={15} />
               </a>
@@ -371,14 +407,20 @@ export function ExamSessionPage() {
       >
         <div className="practice-notice">
           <span className="practice-badge">Practice assessment</span>
-          <span>Examplify-style experience</span>
+          <span>{title}</span>
           <span className="notice-spacer" />
           <Icon name="info" size={15} />
-          <span>Mock data</span>
+          {preview && <span>Mock data</span>}
         </div>
         {session.error && (
           <div className="error-banner" role="alert">
             {session.error}
+            {session.resolveConflict && (
+              <div>
+                <button className="button secondary" onClick={() => session.resolveConflict?.(false)}>Use server response</button>
+                <button className="button secondary" onClick={() => session.resolveConflict?.(true)}>Keep this response</button>
+              </div>
+            )}
           </div>
         )}
         {!session.online && !review && (
@@ -404,15 +446,13 @@ export function ExamSessionPage() {
                   : 'Your practice attempt is complete.'}
               </h1>
               <p>
-                {answered} of {questions.length} answered · MCQ score {correct}/
-                {mcqs.length} · Short responses are not auto-graded.
+                {answered} of {questions.length} answered{mcqs.length > 0 && ` · MCQ score ${correct}/${mcqs.length}`} · Short responses are not auto-graded.
               </p>
               <small>
                 {attempt.submissionReason === 'timeout'
                   ? 'Only responses synced before the deadline are included. '
                   : ''}
-                Demo submission saved in this browser. Select a question to
-                review.
+                Select a question to review your response.
               </small>
             </div>
           </section>
@@ -443,6 +483,7 @@ export function ExamSessionPage() {
         <QuestionRenderer
           key={`${attempt.id}-${question.id}`}
           question={question}
+          solution={solutions[question.id]}
           response={response}
           review={review}
           update={(patch) => {
@@ -524,8 +565,8 @@ export function ExamSessionPage() {
         <DemoSettings
           initial={attempt.settings}
           onClose={() => setModal(null)}
-          onStart={(settings) => {
-            if (session.restart(settings)) {
+          onStart={async (settings) => {
+            if (await session.restart(settings)) {
               setModal(null)
               setFilter('all')
               setToolkitOpen(true)
@@ -533,12 +574,12 @@ export function ExamSessionPage() {
           }}
         />
       )}
-      {modal === 'reference' && (
+      {modal === 'reference' && reference && (
         <Modal title="Exam attachment" wide onClose={() => setModal(null)}>
           <div className="reference-info">
             <span>
               <Icon name="file" size={17} />
-              CS101 quick reference.pdf
+              Reference sheet
             </span>
             <span>
               <Icon name="clock" size={16} />
@@ -548,10 +589,10 @@ export function ExamSessionPage() {
           <Suspense
             fallback={<p className="pdf-message">Loading reference viewer…</p>}
           >
-            <PdfReference url={exam.referenceUrl} />
+            <PdfReference url={reference} />
           </Suspense>
           <div className="reference-fallback">
-            <a href={exam.referenceUrl} target="_blank" rel="noreferrer">
+            <a href={reference} target="_blank" rel="noreferrer">
               Open PDF in a new tab
             </a>
             <span>The exam timer continues while viewing this sheet.</span>
@@ -580,8 +621,8 @@ export function ExamSessionPage() {
             </button>
             <button
               className="button primary"
-              onClick={() => {
-                if (session.navigate(attempt.currentIndex + 1)) setModal(null)
+              onClick={async () => {
+                if (await session.navigate(attempt.currentIndex + 1)) setModal(null)
               }}
             >
               Continue

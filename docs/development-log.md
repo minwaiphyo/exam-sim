@@ -2,6 +2,13 @@
 
 Add an entry when a branch is ready for review. Record the contributor, the branch or PR, what changed, and what a teammate should verify.
 
+## Dashboard and exam API
+
+Min Wai Phyo · `feat/exam-api`
+
+- Added authenticated dashboard, preferences, and attempt endpoints.
+- Connected the React dashboard and player to PostgreSQL-backed exams, autosave, timed submission, review, and history.
+
 ## Database schema
 
 Min Wai Phyo · `feat/database-schema`

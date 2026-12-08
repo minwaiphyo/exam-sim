@@ -29,7 +29,7 @@ export default function App() {
         if (!active) return
         if (response.status === 401) {
           // No storage is cleared: pending answers survive signing back in.
-          const next = path === '/exam' ? '/exam' : '/'
+          const next = path === '/exam' ? path + window.location.search : '/'
           const expired = currentEmail.current ? '&expired=1' : ''
           window.location.replace(
             `/auth?next=${encodeURIComponent(next)}${expired}`,

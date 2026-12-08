@@ -2,6 +2,7 @@ import type { ExamSettings, Question } from './types'
 
 export const exam = {
   id: 'cs101-practice',
+  backendId: '00000000-0000-4000-8000-000000000101',
   versionId: 'cs101-practice-v1',
   title: 'Introduction to Computer Science',
   subtitle: 'CS101 · Practice assessment',
