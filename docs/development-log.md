@@ -1,0 +1,26 @@
+# Development log
+
+Add an entry when a branch is ready for review. Record the contributor, the branch or PR, what changed, and what a teammate should verify.
+
+## Backend database tooling
+
+| Field | Details |
+| --- | --- |
+| Contributor | Min Wai Phyo |
+| Branch | `feat/backend-database-tooling` |
+| Status | Local review |
+
+- Added versioned Goose migrations for local accounts and sessions, including an upgrade path for the previous database layout.
+- Added sqlc with pgx/v5 and converted the login credential lookup to a generated method.
+- Updated local Compose to apply migrations and regenerate query code before starting the API. Pinned the sqlc version for Compose and CI in one file.
+- Added `sqlc diff` to PR checks. The PostgreSQL tests use the same migrations as local development.
+
+**For review**, start the API against an existing local volume and sign in with an existing account. Run the database and code generation checks in the [developer setup guide](developer-setup.md#go-and-postgresql-checks).
+
+## Earlier foundations
+
+| Contributor | PR | Change |
+| --- | --- | --- |
+| Min Wai Phyo | [#5](https://github.com/minwaiphyo/exam-sim/pull/5) | Persisted local accounts in PostgreSQL. |
+| KaungKhantMinn | [#6](https://github.com/minwaiphyo/exam-sim/pull/6) | Built the paper dashboard and browser-backed mock assessment. |
+| KaungKhantMinn | [#8](https://github.com/minwaiphyo/exam-sim/pull/8) | Added persistent cookie sessions, protected screens, and the developer setup guide. |

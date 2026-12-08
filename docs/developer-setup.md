@@ -66,15 +66,15 @@ The real `.env` is ignored by Git. `.env.example` contains variable names and de
 With Docker running, execute this from the repository root:
 
 ```sh
-docker compose up api
+docker compose up --build api
 ```
 
-On the first run, Compose downloads the Go and PostgreSQL images. It then:
+On the first run, Compose builds the Go development image with the pinned sqlc version and downloads PostgreSQL. It then:
 
 1. Starts PostgreSQL and creates the `examsim` database and database user.
-2. Runs `api/db/001_local_accounts.sql` to create the account table in a new database volume.
-3. Waits for PostgreSQL to become healthy.
-4. Starts Go, which applies the idempotent `002_local_sessions.sql` script and registers the API endpoints.
+2. Waits for PostgreSQL to become healthy.
+3. Runs Goose migrations from `api/db/migrations/`. The first two migrations also adopt the account and session tables from existing development volumes.
+4. Runs `sqlc generate`, writing Go code to `api/internal/dbgen/`, then starts the Go API.
 
 Wait for this line in the logs:
 
@@ -180,13 +180,15 @@ The [official pgAdmin server dialog documentation](https://www.pgadmin.org/docs/
 
 Start Docker, then run the same backend and frontend commands in their two terminals. Run `npm ci` again when dependency changes require it.
 
-React changes reload through Vite. Go uses `go run .`, not an automatic file watcher: after changing Go source, run the following from an additional terminal in the repository root:
+React changes reload through Vite. After changing Go source, SQL queries, migrations, or sqlc configuration, restart the API from an additional terminal in the repository root:
 
 ```sh
 docker compose restart api
 ```
 
-After changing `compose.yaml` or `.env`, stop the Compose terminal with **Ctrl+C** and run `docker compose up api` again. Restarting a container alone does not apply changed environment settings.
+The restart applies pending migrations and regenerates the Go query methods. Commit changes in `api/internal/dbgen/` together with their SQL inputs. Add new migration files for schema changes.
+
+After changing `compose.yaml` or `.env`, stop the Compose terminal with **Ctrl+C** and run `docker compose up api` again. Use `docker compose up --build api` after changing the development Dockerfile or `api/.sqlc-version`.
 
 To stop development, press **Ctrl+C** in the frontend and Compose terminals. To remove stopped project containers and their network:
 
@@ -194,7 +196,7 @@ To stop development, press **Ctrl+C** in the frontend and Compose terminals. To 
 docker compose down
 ```
 
-The named `postgres_data` volume retains database contents across normal container restarts and `docker compose down`. The session-table update also works with an existing volume.
+The named `postgres_data` volume retains database contents across normal container restarts and `docker compose down`. Keep that volume when updating from the previous setup so accounts and sessions carry forward.
 
 ## Checks
 
@@ -226,15 +228,18 @@ With Compose running, execute these from the repository root:
 
 ```sh
 docker compose exec -T -e "EXAMSIM_TEST_DATABASE_URL=postgres://examsim@db:5432/postgres?sslmode=disable" api go test ./...
+docker compose exec -T api sqlc diff
 docker compose exec -T api go vet ./...
 docker compose exec -T api go build -o /tmp/examsim-api-check .
 ```
 
-The test URL uses the API container's existing PostgreSQL credentials. Each database test creates and drops its own temporary schema, separate from the application's account tables.
+The test URL uses the API container's existing PostgreSQL credentials. Each database test creates and drops its own temporary schema and uses the same Goose migrations as local startup. Upgrade tests exercise both legacy database layouts.
 
 For a native Go test run, set `EXAMSIM_TEST_DATABASE_URL` to a local test database before running `go test ./...` from `api/`. Without this variable, database-backed tests are skipped.
 
-GitHub CI starts a PostgreSQL service for Go tests and runs the frontend build, mocked browser checks, dependency audit, and secret scan.
+GitHub CI starts a PostgreSQL service for Go tests and runs `sqlc diff` with the version in `api/.sqlc-version`. The workflow also runs the frontend build, mocked browser checks, dependency audit, and secret scan.
+
+For a future deployment, compile the API from the committed Go files. Build `./cmd/migrate` separately and run it before starting the API with the target PostgreSQL connection configured.
 
 ## Troubleshooting
 
