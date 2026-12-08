@@ -8,16 +8,140 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type Attempt struct {
+	ID                       pgtype.UUID
+	UserID                   pgtype.UUID
+	ExamID                   pgtype.UUID
+	CurrentQuestionID        pgtype.UUID
+	Settings                 []byte
+	Status                   string
+	StartedAt                pgtype.Timestamptz
+	DeadlineAt               pgtype.Timestamptz
+	SubmittedAt              pgtype.Timestamptz
+	SubmissionReason         pgtype.Text
+	CurrentQuestionEnteredAt pgtype.Timestamptz
+	IdempotencyKey           pgtype.Text
+	CreatedAt                pgtype.Timestamptz
+}
+
+type AttemptAnswer struct {
+	AttemptID         pgtype.UUID
+	QuestionID        pgtype.UUID
+	ExamID            pgtype.UUID
+	Response          []byte
+	Flagged           bool
+	EliminatedChoices []byte
+	Revision          int32
+	TimeSpentSeconds  int32
+	SavedAt           pgtype.Timestamptz
+}
+
+type Document struct {
+	ID               pgtype.UUID
+	OwnerID          pgtype.UUID
+	ObjectKey        string
+	OriginalFilename string
+	ContentType      pgtype.Text
+	SizeBytes        pgtype.Int8
+	PageCount        pgtype.Int4
+	UploadStatus     string
+	CreatedAt        pgtype.Timestamptz
+	UpdatedAt        pgtype.Timestamptz
+}
+
+type Exam struct {
+	ID               pgtype.UUID
+	OwnerID          pgtype.UUID
+	Title            string
+	Course           pgtype.Text
+	Description      pgtype.Text
+	IsDemo           bool
+	CreatedAt        pgtype.Timestamptz
+	UpdatedAt        pgtype.Timestamptz
+	PublicationState string
+	PublishedAt      pgtype.Timestamptz
+}
+
+type ExamDocument struct {
+	ExamID     pgtype.UUID
+	Role       string
+	DocumentID pgtype.UUID
+}
+
+type ExamPreference struct {
+	UserID             pgtype.UUID
+	ExamID             pgtype.UUID
+	DurationMinutes    int32
+	BackwardNavigation bool
+	BasicCalculator    bool
+	ReferenceSheet     bool
+	UpdatedAt          pgtype.Timestamptz
+}
+
+type ImportJob struct {
+	ID                  pgtype.UUID
+	ExamID              pgtype.UUID
+	QuestionDocumentID  pgtype.UUID
+	AnswerKeyDocumentID pgtype.UUID
+	RunNumber           int32
+	Status              string
+	PagesProcessed      int32
+	PagesTotal          pgtype.Int4
+	CreatedAt           pgtype.Timestamptz
+	StartedAt           pgtype.Timestamptz
+	FinishedAt          pgtype.Timestamptz
+	ErrorCode           pgtype.Text
+	ErrorMessage        pgtype.Text
+	RetryOfJobID        pgtype.UUID
+	ClaimToken          pgtype.UUID
+	LeaseExpiresAt      pgtype.Timestamptz
+}
+
 type LocalAccount struct {
 	Email        string
 	PasswordSalt []byte
 	PasswordHash []byte
 	CreatedAt    pgtype.Timestamptz
+	ID           pgtype.UUID
 }
 
 type LocalSession struct {
-	TokenHash    []byte
-	AccountEmail string
-	CreatedAt    pgtype.Timestamptz
-	ExpiresAt    pgtype.Timestamptz
+	TokenHash []byte
+	CreatedAt pgtype.Timestamptz
+	ExpiresAt pgtype.Timestamptz
+	AccountID pgtype.UUID
+}
+
+type Question struct {
+	ID          pgtype.UUID
+	ExamID      pgtype.UUID
+	Position    int32
+	Type        string
+	Prompt      string
+	Marks       pgtype.Numeric
+	Content     []byte
+	ModelAnswer pgtype.Text
+	Explanation pgtype.Text
+	CreatedAt   pgtype.Timestamptz
+}
+
+type QuestionChoice struct {
+	ID         pgtype.UUID
+	QuestionID pgtype.UUID
+	Position   int32
+	Label      string
+	Content    string
+	IsCorrect  pgtype.Bool
+}
+
+type QuestionSource struct {
+	ID            pgtype.UUID
+	ExamID        pgtype.UUID
+	QuestionID    pgtype.UUID
+	DocumentRole  string
+	DocumentID    pgtype.UUID
+	Kind          string
+	PageNumber    int32
+	BoundingBox   []byte
+	CropObjectKey pgtype.Text
 }

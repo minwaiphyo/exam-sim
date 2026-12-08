@@ -12,18 +12,18 @@ import (
 )
 
 const createLocalSession = `-- name: CreateLocalSession :exec
-INSERT INTO local_sessions (token_hash, account_email, expires_at)
+INSERT INTO local_sessions (token_hash, account_id, expires_at)
 VALUES ($1, $2, $3)
 `
 
 type CreateLocalSessionParams struct {
-	TokenHash    []byte
-	AccountEmail string
-	ExpiresAt    pgtype.Timestamptz
+	TokenHash []byte
+	AccountID pgtype.UUID
+	ExpiresAt pgtype.Timestamptz
 }
 
 func (q *Queries) CreateLocalSession(ctx context.Context, arg CreateLocalSessionParams) error {
-	_, err := q.db.Exec(ctx, createLocalSession, arg.TokenHash, arg.AccountEmail, arg.ExpiresAt)
+	_, err := q.db.Exec(ctx, createLocalSession, arg.TokenHash, arg.AccountID, arg.ExpiresAt)
 	return err
 }
 
@@ -45,15 +45,21 @@ func (q *Queries) DeleteLocalSession(ctx context.Context, tokenHash []byte) erro
 	return err
 }
 
-const getActiveLocalSessionEmail = `-- name: GetActiveLocalSessionEmail :one
-SELECT account_email
-FROM local_sessions
-WHERE token_hash = $1 AND expires_at > now()
+const getActiveLocalSessionAccount = `-- name: GetActiveLocalSessionAccount :one
+SELECT account.id, account.email
+FROM local_sessions AS session
+JOIN local_accounts AS account ON account.id = session.account_id
+WHERE session.token_hash = $1 AND session.expires_at > now()
 `
 
-func (q *Queries) GetActiveLocalSessionEmail(ctx context.Context, tokenHash []byte) (string, error) {
-	row := q.db.QueryRow(ctx, getActiveLocalSessionEmail, tokenHash)
-	var account_email string
-	err := row.Scan(&account_email)
-	return account_email, err
+type GetActiveLocalSessionAccountRow struct {
+	ID    pgtype.UUID
+	Email string
+}
+
+func (q *Queries) GetActiveLocalSessionAccount(ctx context.Context, tokenHash []byte) (GetActiveLocalSessionAccountRow, error) {
+	row := q.db.QueryRow(ctx, getActiveLocalSessionAccount, tokenHash)
+	var i GetActiveLocalSessionAccountRow
+	err := row.Scan(&i.ID, &i.Email)
+	return i, err
 }

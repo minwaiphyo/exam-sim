@@ -26,7 +26,7 @@ func (a localAuth) setSessionCookie(w http.ResponseWriter, value string, expires
 	})
 }
 
-func (a localAuth) createSession(w http.ResponseWriter, r *http.Request, email string) error {
+func (a localAuth) createSession(w http.ResponseWriter, r *http.Request, accountID pgtype.UUID) error {
 	var randomBytes [32]byte
 	if _, err := rand.Read(randomBytes[:]); err != nil {
 		return err
@@ -53,9 +53,9 @@ func (a localAuth) createSession(w http.ResponseWriter, r *http.Request, email s
 		return err
 	}
 	if err := queries.CreateLocalSession(r.Context(), dbgen.CreateLocalSessionParams{
-		TokenHash:    tokenHash[:],
-		AccountEmail: email,
-		ExpiresAt:    pgtype.Timestamptz{Time: expires, Valid: true},
+		TokenHash: tokenHash[:],
+		AccountID: accountID,
+		ExpiresAt: pgtype.Timestamptz{Time: expires, Valid: true},
 	}); err != nil {
 		return err
 	}
@@ -68,40 +68,44 @@ func (a localAuth) createSession(w http.ResponseWriter, r *http.Request, email s
 	return nil
 }
 
-// Call this at the start of each protected handler, including future exam APIs.
+type sessionFailure struct {
+	status  int
+	code    string
+	message string
+}
+
+// Protected handlers identify the account with the session cookie.
 // The account always comes from the session, never from a client-supplied email.
-func (a localAuth) signedInEmail(w http.ResponseWriter, r *http.Request) (string, bool) {
+func (a localAuth) signedInAccount(w http.ResponseWriter, r *http.Request) (dbgen.GetActiveLocalSessionAccountRow, *sessionFailure) {
 	cookie, err := r.Cookie(sessionCookieName)
 	if err != nil || len(cookie.Value) != 64 {
 		a.setSessionCookie(w, "", time.Unix(1, 0), -1)
-		http.Error(w, "Sign in to continue", http.StatusUnauthorized)
-		return "", false
+		return dbgen.GetActiveLocalSessionAccountRow{}, &sessionFailure{http.StatusUnauthorized, "unauthorized", "Sign in to continue"}
 	}
 	tokenHash := sha256.Sum256([]byte(cookie.Value))
-	email, err := dbgen.New(a.db).GetActiveLocalSessionEmail(r.Context(), tokenHash[:])
+	account, err := dbgen.New(a.db).GetActiveLocalSessionAccount(r.Context(), tokenHash[:])
 	if errors.Is(err, pgx.ErrNoRows) {
 		a.setSessionCookie(w, "", time.Unix(1, 0), -1)
-		http.Error(w, "Your session expired. Sign in again.", http.StatusUnauthorized)
-		return "", false
+		return dbgen.GetActiveLocalSessionAccountRow{}, &sessionFailure{http.StatusUnauthorized, "unauthorized", "Your session expired. Sign in again."}
 	}
 	if err != nil {
 		// A database outage must not be mistaken for an expired session.
-		http.Error(w, "Could not check your session. Please try again.", http.StatusServiceUnavailable)
-		return "", false
+		return dbgen.GetActiveLocalSessionAccountRow{}, &sessionFailure{http.StatusServiceUnavailable, "session_unavailable", "Could not check your session. Please try again."}
 	}
-	return email, true
+	return account, nil
 }
 
 func (a localAuth) me(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	email, ok := a.signedInEmail(w, r)
-	if !ok {
+	account, failure := a.signedInAccount(w, r)
+	if failure != nil {
+		http.Error(w, failure.message, failure.status)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(struct {
 		Email string `json:"email"`
-	}{Email: email})
+	}{Email: account.Email})
 }
 
 func (a localAuth) logout(w http.ResponseWriter, r *http.Request) {

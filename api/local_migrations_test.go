@@ -2,8 +2,12 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/json"
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -16,26 +20,50 @@ func TestMigrationsPreserveLegacyAuth(t *testing.T) {
 		{name: "accounts and sessions", hasSessions: true},
 	} {
 		t.Run(state.name, func(t *testing.T) {
+			ctx := context.Background()
 			pool := isolatedTestDatabase(t)
 			auth := localAuth{db: pool}
 			loadLegacySchema(t, auth, "legacy_accounts.sql")
-			credentials := createAuthTestAccount(t, auth, "legacy@example.test")
+			input := credentials{Email: "legacy@example.test", Password: rand.Text()}
+			salt := make([]byte, 16)
+			if _, err := rand.Read(salt); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := pool.Exec(ctx, `
+                INSERT INTO local_accounts (email, password_salt, password_hash)
+                VALUES ($1, $2, $3)
+            `, input.Email, salt, hashPassword(input.Password, salt)); err != nil {
+				t.Fatal(err)
+			}
 
+			token := strings.Repeat("a", 64)
 			if state.hasSessions {
 				loadLegacySchema(t, auth, "legacy_sessions.sql")
-				cookie := loginAuthTestAccount(t, auth, credentials, nil)
-				migrateTestDatabase(t, pool)
+				tokenHash := sha256.Sum256([]byte(token))
+				if _, err := pool.Exec(ctx, `
+                    INSERT INTO local_sessions (token_hash, account_email, expires_at)
+                    VALUES ($1, $2, now() + interval '1 hour')
+                `, tokenHash[:], input.Email); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			migrateTestDatabase(t, pool)
+			if state.hasSessions {
+				cookie := &http.Cookie{Name: sessionCookieName, Value: token}
 				response := authRequest(auth, http.MethodGet, "/api/me", "", cookie, "")
 				if response.Code != http.StatusOK {
 					t.Fatalf("legacy session check returned %d: %s", response.Code, response.Body)
 				}
-			} else {
-				migrateTestDatabase(t, pool)
 			}
 
 			// Reapplying migrations must leave the migrated account usable.
 			migrateTestDatabase(t, pool)
-			loginAuthTestAccount(t, auth, credentials, nil)
+			body, err := json.Marshal(input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			loginAuthTestAccount(t, auth, string(body), nil)
 		})
 	}
 }

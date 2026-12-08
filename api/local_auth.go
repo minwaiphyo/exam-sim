@@ -114,7 +114,7 @@ func (a localAuth) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := a.createSession(w, r, input.Email); err != nil {
+	if err := a.createSession(w, r, account.ID); err != nil {
 		http.Error(w, "Could not start your session. Please try again.", http.StatusServiceUnavailable)
 		return
 	}
