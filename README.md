@@ -22,6 +22,7 @@ Follow the [developer setup guide](docs/developer-setup.md) for installation, en
 ## Documentation
 
 - [Developer setup](docs/developer-setup.md)
+- [Development log](docs/development-log.md)
 - [Project description](docs/project-description.md)
 - [System design](docs/system-design.md)
 - [Release plan](docs/release-plan.md)

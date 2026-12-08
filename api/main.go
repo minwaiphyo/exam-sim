@@ -21,9 +21,6 @@ func main() {
 		if err == nil {
 			err = db.Ping(ctx)
 		}
-		if err == nil {
-			_, err = db.Exec(ctx, localSessionsSQL)
-		}
 		cancel()
 
 		if err != nil {

@@ -3,7 +3,6 @@ package main
 import (
 	"crypto/rand"
 	"crypto/sha256"
-	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -11,12 +10,10 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-)
+	"github.com/jackc/pgx/v5/pgtype"
 
-// Applied at API startup so existing database volumes also get this new table.
-//
-//go:embed db/002_local_sessions.sql
-var localSessionsSQL string
+	"github.com/minwaiphyo/exam-sim/api/internal/dbgen"
+)
 
 const sessionCookieName = "examsim_session"
 const sessionLifetime = 8 * time.Hour
@@ -43,21 +40,23 @@ func (a localAuth) createSession(w http.ResponseWriter, r *http.Request, email s
 		return err
 	}
 	defer transaction.Rollback(r.Context())
+	queries := dbgen.New(transaction)
 
 	// Rotate this browser's old session on login. Other devices stay signed in.
 	if cookie, err := r.Cookie(sessionCookieName); err == nil {
 		oldHash := sha256.Sum256([]byte(cookie.Value))
-		if _, err := transaction.Exec(r.Context(), "DELETE FROM local_sessions WHERE token_hash = $1", oldHash[:]); err != nil {
+		if err := queries.DeleteLocalSession(r.Context(), oldHash[:]); err != nil {
 			return err
 		}
 	}
-	if _, err := transaction.Exec(r.Context(), "DELETE FROM local_sessions WHERE expires_at <= now()"); err != nil {
+	if err := queries.DeleteExpiredLocalSessions(r.Context()); err != nil {
 		return err
 	}
-	if _, err := transaction.Exec(r.Context(), `
-		INSERT INTO local_sessions (token_hash, account_email, expires_at)
-		VALUES ($1, $2, $3)
-	`, tokenHash[:], email, expires); err != nil {
+	if err := queries.CreateLocalSession(r.Context(), dbgen.CreateLocalSessionParams{
+		TokenHash:    tokenHash[:],
+		AccountEmail: email,
+		ExpiresAt:    pgtype.Timestamptz{Time: expires, Valid: true},
+	}); err != nil {
 		return err
 	}
 	if err := transaction.Commit(r.Context()); err != nil {
@@ -79,11 +78,7 @@ func (a localAuth) signedInEmail(w http.ResponseWriter, r *http.Request) (string
 		return "", false
 	}
 	tokenHash := sha256.Sum256([]byte(cookie.Value))
-	var email string
-	err = a.db.QueryRow(r.Context(), `
-		SELECT account_email FROM local_sessions
-		WHERE token_hash = $1 AND expires_at > now()
-	`, tokenHash[:]).Scan(&email)
+	email, err := dbgen.New(a.db).GetActiveLocalSessionEmail(r.Context(), tokenHash[:])
 	if errors.Is(err, pgx.ErrNoRows) {
 		a.setSessionCookie(w, "", time.Unix(1, 0), -1)
 		http.Error(w, "Your session expired. Sign in again.", http.StatusUnauthorized)
@@ -113,7 +108,7 @@ func (a localAuth) logout(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if cookie, err := r.Cookie(sessionCookieName); err == nil {
 		tokenHash := sha256.Sum256([]byte(cookie.Value))
-		if _, err := a.db.Exec(r.Context(), "DELETE FROM local_sessions WHERE token_hash = $1", tokenHash[:]); err != nil {
+		if err := dbgen.New(a.db).DeleteLocalSession(r.Context(), tokenHash[:]); err != nil {
 			http.Error(w, "Could not sign out. Please try again.", http.StatusServiceUnavailable)
 			return
 		}

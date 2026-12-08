@@ -1,0 +1,6 @@
+FROM golang:1.26
+
+COPY .sqlc-version /tmp/sqlc-version
+RUN go install "github.com/sqlc-dev/sqlc/cmd/sqlc@$(tr -d '\r\n' < /tmp/sqlc-version)"
+
+WORKDIR /app
