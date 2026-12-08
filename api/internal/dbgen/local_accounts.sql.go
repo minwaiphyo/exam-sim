@@ -7,6 +7,8 @@ package dbgen
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const createLocalAccount = `-- name: CreateLocalAccount :execrows
@@ -30,12 +32,13 @@ func (q *Queries) CreateLocalAccount(ctx context.Context, arg CreateLocalAccount
 }
 
 const getLocalAccountCredentials = `-- name: GetLocalAccountCredentials :one
-SELECT password_salt, password_hash
+SELECT id, password_salt, password_hash
 FROM local_accounts
 WHERE email = $1
 `
 
 type GetLocalAccountCredentialsRow struct {
+	ID           pgtype.UUID
 	PasswordSalt []byte
 	PasswordHash []byte
 }
@@ -43,6 +46,6 @@ type GetLocalAccountCredentialsRow struct {
 func (q *Queries) GetLocalAccountCredentials(ctx context.Context, email string) (GetLocalAccountCredentialsRow, error) {
 	row := q.db.QueryRow(ctx, getLocalAccountCredentials, email)
 	var i GetLocalAccountCredentialsRow
-	err := row.Scan(&i.PasswordSalt, &i.PasswordHash)
+	err := row.Scan(&i.ID, &i.PasswordSalt, &i.PasswordHash)
 	return i, err
 }

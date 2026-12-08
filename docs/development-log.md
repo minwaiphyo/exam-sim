@@ -2,6 +2,13 @@
 
 Add an entry when a branch is ready for review. Record the contributor, the branch or PR, what changed, and what a teammate should verify.
 
+## Database schema
+
+Min Wai Phyo · `feat/database-schema`
+
+- Migrated local auth relationships to account UUIDs and preserved existing sessions.
+- Added exam, attempt, PDF, and import constraints with a repeatable CS101 seed.
+
 ## Backend database tooling
 
 | Field | Details |

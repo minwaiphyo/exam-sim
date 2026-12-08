@@ -4,6 +4,6 @@ VALUES ($1, $2, $3)
 ON CONFLICT (email) DO NOTHING;
 
 -- name: GetLocalAccountCredentials :one
-SELECT password_salt, password_hash
+SELECT id, password_salt, password_hash
 FROM local_accounts
 WHERE email = $1;

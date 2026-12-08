@@ -1,0 +1,13 @@
+# PDF import schema
+
+Migration `00006_pdf_import_schema.sql` adds the storage and conversion model for uploaded papers. It preserves existing exams and attempts. Drafts and published exams have separate lifecycle rules.
+
+| Structure | What it stores and enforces |
+| --- | --- |
+| `exams.publication_state`, `exams.published_at` | Existing exams with questions or attempts are backfilled as published. New exams start as drafts. Publishing requires questions, ready attachments, and a successful latest run with the current inputs if the draft has import history. |
+| `documents` | One PDF and its private object key, owner, original filename, verified MIME type and byte size, optional page count, upload state, and timestamps. Ownership and object keys are fixed. Confirmed files retain their verified identity. |
+| `exam_documents` | One document per role per exam. A combined question-and-answer PDF may occupy both roles. Private links require the same owner, while demo links use ownerless assets. Active imports and publication protect attachment links. Trusted demo PDFs can be attached once per role after publication. |
+| `import_jobs` | One run with exact question and answer input IDs, progress, lifecycle timestamps, failure details, optional worker claim, and an optional retry link. One queued or processing run is allowed per exam. A per-exam run number orders retries even when timestamps are equal. |
+| `question_sources` | A prompt or solution source page, with optional location and crop key. Composite foreign keys pin the source to a specific attachment on the same exam as the question. |
+
+A failed import keeps its document rows and job history. Retrying creates a new job for the same inputs. Replacing PDFs is a new import. Remove old draft source references before replacing an attachment they reference, then regenerate them from the new inputs.
