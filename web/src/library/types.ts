@@ -10,6 +10,7 @@ export type Paper = {
   uploadedAt: number
   status: PaperStatus
   conversionStartedAt?: number
+  progress?: number
   questionCount?: number
   pageCount?: number
   settings: ExamSettings
@@ -33,6 +34,7 @@ export function paperStatus(paper: Paper, now: number): PaperStatus {
     : paper.status
 }
 export function conversionProgress(paper: Paper, now: number) {
+  if (paper.progress !== undefined) return paper.progress
   return Math.min(
     100,
     Math.max(

@@ -18,9 +18,20 @@ const demoDetail: ExamDetail = {
   referenceSheetUrl: '/mock/cs101-reference.pdf',
 }
 
+const uploadId = '3b5ef974-795c-49b2-bb95-d4356ae9b665'
+const upload = {
+  id: uploadId, title: 'Uploaded practice paper', filename: 'cs101-reference.pdf', size: 5120, pageCount: 2,
+  uploadedAt: new Date().toISOString(), course: '', status: 'converting', progress: 25,
+  sourceUrl: '/mock/cs101-reference.pdf',
+}
+const draft = [{ id: 'draft-q1', type: 'short_answer', prompt: 'Original extracted prompt', modelAnswer: '', choices: null }]
+
 export async function mockDashboardApi(page: Page) {
   let settings = { ...defaultSettings }
   const attempts: PlayerState[] = []
+  let imported: (typeof upload & { error?: string }) | null = null
+  let published = false
+  let edited = draft
   const summary = (attempt: PlayerState) => ({
     id: attempt.id, startedAt: attempt.startedAt, submittedAt: attempt.submittedAt,
     deadlineAt: attempt.deadlineAt, status: attempt.status,
@@ -30,10 +41,13 @@ export async function mockDashboardApi(page: Page) {
     return route.fulfill({ json: { exams: [{
       ...demoSummary, durationMinutes: settings.durationMinutes, latestAttempt: last ? summary(last) : null,
       activeAttempt: last?.status === 'in_progress' ? { ...summary(last), settings: last.settings } : null,
-    }] } })
+    }, ...(published ? [{ ...demoSummary, id: uploadId, title: upload.title, isDemo: false, questionCount: 1 }] : [])] } })
   })
   await page.route(`**/api/exams/${exam.backendId}`, (route) =>
     route.fulfill({ json: { ...demoDetail, settings } }),
+  )
+  await page.route(`**/api/exams/${uploadId}`, (route) =>
+    route.fulfill({ json: { ...demoDetail, id: uploadId, title: upload.title, isDemo: false, questionCount: 1 } }),
   )
   await page.route(`**/api/me/exams/${exam.backendId}/settings`, (route) => {
     settings = route.request().postDataJSON()
@@ -81,4 +95,31 @@ export async function mockDashboardApi(page: Page) {
     }
     return route.fulfill({ json: attempt })
   })
+  await page.route('**/api/imports', (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: imported ? [imported] : [] })
+    const body = route.request().postData() ?? ''
+    if (body.includes('invalid.pdf')) return route.fulfill({
+      status: 400, json: { error: { message: 'Choose a readable PDF without password protection.' } },
+    })
+    imported = upload
+    return route.fulfill({ status: 201, json: imported })
+  })
+  await page.route(`**/api/imports/${uploadId}/retry`, (route) => {
+    imported = upload
+    return route.fulfill({ json: imported })
+  })
+  await page.route(`**/api/imports/${uploadId}`, (route) => route.fulfill({ json: edited }))
+  await page.route(`**/api/imports/${uploadId}/draft`, (route) => {
+    edited = route.request().postDataJSON()
+    return route.fulfill({ json: { saved: true } })
+  })
+  await page.route(`**/api/imports/${uploadId}/publish`, (route) => {
+    published = true
+    imported = null
+    return route.fulfill({ json: { id: uploadId } })
+  })
+  return {
+    finishImport: () => { imported = { ...upload, status: 'needs_review', progress: 100 } },
+    failImport: () => { imported = { ...upload, status: 'failed', error: 'Conversion was interrupted.' } },
+  }
 }

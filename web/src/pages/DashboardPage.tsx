@@ -5,7 +5,8 @@ import { Modal } from '../components/Modal'
 import { UploadPaperDialog } from '../components/UploadPaperDialog'
 import { attemptApi, attemptURL } from '../exam/attemptApi'
 import type { ExamSettings } from '../exam/types'
-import { mockLibrary } from '../library/mockLibrary'
+import { importApi } from '../library/importApi'
+import { ImportReviewDialog } from '../components/ImportReviewDialog'
 import { dashboardApi, type AttemptSummary, type ExamDetail, type ExamListItem } from '../library/dashboardApi'
 import {
   conversionProgress,
@@ -161,8 +162,7 @@ export function DashboardPage({ email }: { email: string }) {
   })
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('all')
-  const [now, setNow] = useState(Date.now())
-  const [localSource, setLocalSource] = useState<{ id: string; url: string }>()
+  const now = Date.now()
   const [error, setError] = useState('')
   const [listError, setListError] = useState('')
   const [loadingExams, setLoadingExams] = useState(true)
@@ -196,16 +196,24 @@ export function DashboardPage({ email }: { email: string }) {
   }, [listRequest])
 
   useEffect(() => {
-    let mounted = true
-    mockLibrary.list().then((items) => {
-      if (mounted) setLocalPapers(items.filter((item) => !item.demo))
-    }).catch((cause: unknown) => {
-      if (mounted) setError(cause instanceof Error ? cause.message : 'Unable to load local PDFs.')
-    }).finally(() => {
-      if (mounted) setLoadingLocal(false)
-    })
-    const timer = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => { mounted = false; clearInterval(timer) }
+    const controller = new AbortController()
+    let running = false
+    const refresh = async () => {
+      if (running || controller.signal.aborted) return
+      running = true
+      try {
+        const papers = await importApi.list(controller.signal)
+        if (!controller.signal.aborted) setLocalPapers(papers)
+      } catch (cause) {
+        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Unable to load imports.')
+      } finally {
+        running = false
+        if (!controller.signal.aborted) setLoadingLocal(false)
+      }
+    }
+    void refresh()
+    const timer = window.setInterval(() => { if (!document.hidden) void refresh() }, 2000)
+    return () => { controller.abort(); clearInterval(timer) }
   }, [])
 
   const loading = loadingExams || loadingLocal
@@ -260,17 +268,7 @@ export function DashboardPage({ email }: { email: string }) {
   }, [serverExamId, detailRequest])
 
   const filename = localPaper?.filename ?? detail?.sourcePdf?.filename
-  const localFile = localPaper?.file
-  const localId = localPaper?.id
-  useEffect(() => {
-    if (!localId || !localFile) return
-    const url = URL.createObjectURL(localFile)
-    setLocalSource({ id: localId, url })
-    return () => URL.revokeObjectURL(url)
-  }, [localFile, localId])
-  const sourceUrl = localFile
-    ? localSource?.id === localId ? localSource?.url : undefined
-    : localPaper?.sourceUrl ?? detail?.sourcePdf?.url
+  const sourceUrl = localPaper?.sourceUrl ?? detail?.sourcePdf?.url
 
   const visible = papers.filter(
     (paper) =>
@@ -284,14 +282,11 @@ export function DashboardPage({ email }: { email: string }) {
   const active = selectedExam?.activeAttempt
   const completed = !active && selectedExam?.latestAttempt?.status === 'submitted'
   const settings = active?.settings ?? detail?.settings
-  const progress = localPaper ? conversionProgress(localPaper, now) : 0
+  const progress = localPaper?.progress ?? 0
 
   const retryConversion = async (id: string) => {
     try {
-      const paper = localPapers.find((item) => item.id === id)
-      if (!paper) return
-      const updated: Paper = { ...paper, status: 'converting', conversionStartedAt: Date.now(), error: undefined }
-      await mockLibrary.save(updated)
+      const updated = await importApi.retry(id)
       setLocalPapers((current) => current.map((paper) => paper.id === id ? updated : paper))
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Conversion could not be restarted.')
@@ -781,7 +776,7 @@ export function DashboardPage({ email }: { email: string }) {
                       aria-label="PDF conversion progress"
                     />
                     <p className="conversion-small-note">
-                      You can select another paper while the browser simulates conversion.
+                      You can select another paper while conversion runs.
                     </p>
                   </>
                 )}
@@ -800,7 +795,7 @@ export function DashboardPage({ email }: { email: string }) {
                       </span>
                     </div>
                     <p className="conversion-small-note">
-                      This preview simulates conversion. The original PDF is available to view.
+                      Check the extracted questions against the original PDF before practising.
                     </p>
                     <button
                       className="button primary"
@@ -918,16 +913,11 @@ export function DashboardPage({ email }: { email: string }) {
         </Modal>
       )}
       {modal === 'review' && localPaper && (
-        <Modal title="Review conversion" onClose={() => setModal(null)}>
-          <div className="modal-body">
-            <p>The browser simulates conversion and retains the original PDF for preview.</p>
-          </div>
-          {sourceUrl && (
-            <footer className="modal-footer">
-              <button className="button primary" onClick={() => setModal('source')}>View original PDF</button>
-            </footer>
-          )}
-        </Modal>
+        <ImportReviewDialog paper={localPaper} onClose={() => setModal(null)} onPublished={(id) => {
+          setLocalPapers((current) => current.filter((paper) => paper.id !== id))
+          selectPaper(id)
+          setListRequest((current) => current + 1)
+        }} />
       )}
       {modal === 'help' && (
         <Modal
@@ -943,7 +933,8 @@ export function DashboardPage({ email }: { email: string }) {
               <li>
                 <strong>Convert and check.</strong>
                 <p>
-                  The browser simulates conversion and lets you preview the original PDF.
+                  The import worker extracts questions and uses OCR for
+                  scans. Review the result before practising.
                 </p>
               </li>
               <li>

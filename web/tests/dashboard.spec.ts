@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import path from 'node:path'
 import { exam } from '../src/exam/fixtures'
 import { demoSummary, mockDashboardApi } from './dashboard-api-mock'
 
@@ -50,6 +51,41 @@ test('uses the API to configure, start, save, resume, submit and review an attem
   await page.goto('/')
   await page.getByRole('button', { name: 'Attempt history' }).click()
   await expect(page.getByRole('link', { name: /Review attempt from/ })).toBeVisible()
+})
+
+test('uploads a PDF, displays backend progress and publishes corrected questions', async ({ page }) => {
+  const api = await mockDashboardApi(page)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Upload paper', exact: true }).click()
+  await page.locator('#paper-file').setInputFiles(path.resolve('public/mock/cs101-reference.pdf'))
+  const uploaded = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/api/imports'))
+  await page.getByRole('button', { name: 'Upload & convert' }).click()
+  expect((await uploaded).postData()).toContain('name="question_paper"')
+  await expect(page.getByRole('progressbar', { name: 'PDF conversion progress' })).toHaveAttribute('value', '25')
+  api.finishImport()
+  await page.getByRole('button', { name: 'Review conversion' }).click()
+  const editor = page.getByRole('dialog', { name: 'Review conversion' })
+  await expect(editor.getByRole('link', { name: 'Open original PDF' })).toBeVisible()
+  await editor.getByLabel('Prompt').fill('Corrected prompt')
+  const saved = page.waitForRequest((request) => request.method() === 'PUT' && request.url().endsWith('/draft'))
+  await editor.getByRole('button', { name: 'Publish for practice' }).click()
+  expect((await saved).postDataJSON()[0].prompt).toBe('Corrected prompt')
+  await expect(editor).not.toBeVisible()
+  await expect(page.getByRole('main').getByRole('heading', { name: 'Uploaded practice paper' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Start assessment' })).toBeEnabled()
+})
+
+test('retries a failed server conversion and rejects an invalid PDF', async ({ page }) => {
+  const api = await mockDashboardApi(page)
+  api.failImport()
+  await page.goto('/')
+  await page.getByRole('navigation', { name: 'Paper library' }).getByRole('button', { name: /Uploaded practice paper/ }).click()
+  await page.getByRole('button', { name: 'Retry conversion' }).click()
+  await expect(page.getByRole('progressbar')).toHaveAttribute('value', '25')
+  await page.getByRole('button', { name: 'Upload paper', exact: true }).click()
+  await page.locator('#paper-file').setInputFiles({ name: 'invalid.pdf', mimeType: 'application/pdf', buffer: Buffer.from('invalid') })
+  await page.getByRole('button', { name: 'Upload & convert' }).click()
+  await expect(page.getByRole('alert')).toContainText('Choose a readable PDF')
 })
 
 test('reports and retries a published-exam list failure', async ({ page }) => {
