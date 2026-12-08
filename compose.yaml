@@ -8,6 +8,7 @@ services:
     environment:
       EXAMSIM_API_ADDR: ":8080"
       EXAMSIM_LOCAL_AUTH: "true"
+      EXAMSIM_PDF_DIR: /var/lib/examsim/pdfs
       EXAMSIM_COOKIE_SECURE: "${EXAMSIM_COOKIE_SECURE:-false}"
       PGHOST: db
       PGDATABASE: examsim
@@ -19,6 +20,7 @@ services:
     volumes:
       - ./api:/app:ro
       - ./api/internal/dbgen:/app/internal/dbgen
+      - pdf_data:/var/lib/examsim/pdfs
     depends_on:
       db:
         condition: service_healthy
@@ -43,3 +45,4 @@ services:
 
 volumes:
   postgres_data:
+  pdf_data:

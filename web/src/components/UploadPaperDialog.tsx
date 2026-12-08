@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { Modal } from './Modal'
 import { Icon } from './Icon'
-import { mockLibrary } from '../library/mockLibrary'
+import { importApi } from '../library/importApi'
 import { fileSizeLabel, type Paper } from '../library/types'
 
 export function UploadPaperDialog({
@@ -12,6 +12,8 @@ export function UploadPaperDialog({
   onUploaded: (paper: Paper) => void
 }) {
   const [file, setFile] = useState<File | null>(null)
+  const [answerKey, setAnswerKey] = useState<File>()
+  const [reference, setReference] = useState<File>()
   const [dragging, setDragging] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -34,7 +36,7 @@ export function UploadPaperDialog({
           setBusy(true)
           setError('')
           try {
-            onUploaded(await mockLibrary.upload(file))
+            onUploaded(await importApi.upload(file, answerKey, reference))
             onClose()
           } catch (cause) {
             setError(
@@ -85,16 +87,15 @@ export function UploadPaperDialog({
                 </>
               )}
             </span>
-            <small>PDF files only · Up to 20 MB for this demo</small>
+            <small>PDF files only · Up to 20 MB per file</small>
           </label>
-          <div className="upload-explainer">
-            <Icon name="info" size={18} />
-            <p>
-              Conversion is simulated in this prototype. Your original PDF is
-              saved in this browser and can be previewed; extracting editable
-              questions and OCR will connect to the backend next.
-            </p>
-          </div>
+          <label>Answer key PDF (optional)
+            <input type="file" accept=".pdf,application/pdf" disabled={busy} onChange={(event) => setAnswerKey(event.target.files?.[0])} />
+          </label>
+          <label>Reference sheet PDF (optional)
+            <input type="file" accept=".pdf,application/pdf" disabled={busy} onChange={(event) => setReference(event.target.files?.[0])} />
+          </label>
+          <p>Review the extracted questions before making the exam available for practice.</p>
           {error && (
             <p className="upload-error" role="alert">
               {error}

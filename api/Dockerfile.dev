@@ -1,5 +1,7 @@
 FROM golang:1.26
 
+RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-eng && rm -rf /var/lib/apt/lists/*
+
 COPY .sqlc-version /tmp/sqlc-version
 RUN go install "github.com/sqlc-dev/sqlc/cmd/sqlc@$(tr -d '\r\n' < /tmp/sqlc-version)"
 

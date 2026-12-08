@@ -4,7 +4,7 @@ The dashboard uses three JSON endpoints. Each request uses the existing ExamSim 
 
 ## List exams
 
-`GET /api/exams` returns `200` with an `exams` array. The array contains accessible published demo and private exams. Drafts are excluded from the list. Each item contains:
+`GET /api/exams` returns `200` with an `exams` array. The array contains accessible published demo and private exams. Drafts appear through the import and review endpoints. Each item contains:
 
 | Field | Shape |
 | --- | --- |
@@ -43,7 +43,7 @@ An attempt summary contains `id`, `status` (`in_progress` or `submitted`), `star
 }
 ```
 
-`sourcePdf` and `referenceSheetUrl` are nullable. CS101 uses static assets. Use `availableTools` to enable controls and `settings` to populate them. Defaults are 60 minutes, backward navigation, and a calculator. The reference-sheet preference defaults to enabled when a sheet is available.
+`sourcePdf` and `referenceSheetUrl` are nullable. CS101 uses static assets. Uploaded documents use authenticated `/api/documents/{id}` URLs. Use `availableTools` to enable controls and `settings` to populate them. Defaults are 60 minutes, backward navigation, and a calculator. The reference-sheet preference defaults to enabled when a sheet is available.
 
 ## Save exam settings
 
@@ -78,3 +78,15 @@ Errors have an `error` object with a `code` and `message`. For example:
 | `GET /api/attempts/{id}/review` | Returns submitted answers and available solutions. |
 
 Solutions are included after submission. The server enforces deadlines, account ownership, and forward-only navigation. A stale answer revision returns `409`.
+
+## PDF imports
+
+| Endpoint | Behavior |
+| --- | --- |
+| `POST /api/imports` | Accepts multipart fields `question_paper`, and optionally `answer_key` and `reference_sheet`. Returns the queued draft. |
+| `GET /api/imports` | Lists drafts and their current conversion status and progress. |
+| `GET /api/imports/{id}` | Returns the converted draft questions for review. |
+| `PUT /api/imports/{id}/draft` | Saves edits to prompts, model answers, and existing options. |
+| `POST /api/imports/{id}/retry` | Queues a new conversion run after a failed run. |
+| `POST /api/imports/{id}/publish` | Makes a successfully converted draft playable by its owner. |
+| `GET /api/documents/{id}` | Streams an authorized PDF preview. |
