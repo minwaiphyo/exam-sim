@@ -15,10 +15,12 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/minwaiphyo/exam-sim/api/db"
 )
 
 // Each test gets its own schema, never the application's account tables.
-func authTestDatabase(t *testing.T) *pgxpool.Pool {
+func isolatedTestDatabase(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	databaseURL := os.Getenv("EXAMSIM_TEST_DATABASE_URL")
 	if databaseURL == "" {
@@ -45,17 +47,23 @@ func authTestDatabase(t *testing.T) *pgxpool.Pool {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	accountsSQL, err := os.ReadFile("db/001_local_accounts.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(ctx, string(accountsSQL)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(ctx, localSessionsSQL); err != nil {
-		t.Fatal(err)
-	}
 	return db
+}
+
+func authTestDatabase(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	pool := isolatedTestDatabase(t)
+	migrateTestDatabase(t, pool)
+	return pool
+}
+
+func migrateTestDatabase(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	conn := stdlib.OpenDB(*pool.Config().ConnConfig)
+	defer conn.Close()
+	if err := db.Migrate(context.Background(), conn); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func authRequest(a localAuth, method, path, body string, cookie *http.Cookie, origin string) *httptest.ResponseRecorder {

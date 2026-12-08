@@ -3,7 +3,6 @@ package main
 import (
 	"crypto/rand"
 	"crypto/sha256"
-	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -12,11 +11,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 )
-
-// Applied at API startup so existing database volumes also get this new table.
-//
-//go:embed db/002_local_sessions.sql
-var localSessionsSQL string
 
 const sessionCookieName = "examsim_session"
 const sessionLifetime = 8 * time.Hour
