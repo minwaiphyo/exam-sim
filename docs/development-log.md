@@ -11,7 +11,7 @@ Add an entry when a branch is ready for review. Record the contributor, the bran
 | Status | Local review |
 
 - Added versioned Goose migrations for local accounts and sessions, including an upgrade path for the previous database layout.
-- Added sqlc with pgx/v5 and converted the login credential lookup to a generated method.
+- Added sqlc with pgx/v5 and moved all account and session queries into `api/db/queries/`. Go calls the generated methods and manages the login transaction.
 - Updated local Compose to apply migrations and regenerate query code before starting the API. Pinned the sqlc version for Compose and CI in one file.
 - Added `sqlc diff` to PR checks. The PostgreSQL tests use the same migrations as local development.
 

@@ -13,8 +13,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/minwaiphyo/exam-sim/api/internal/dbgen"
 	"golang.org/x/crypto/argon2"
+
+	"github.com/minwaiphyo/exam-sim/api/internal/dbgen"
 )
 
 type localAuth struct {
@@ -73,17 +74,17 @@ func (a localAuth) signup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := a.db.Exec(r.Context(), `
-		INSERT INTO local_accounts (email, password_salt, password_hash)
-		VALUES ($1, $2, $3)
-		ON CONFLICT (email) DO NOTHING
-	`, input.Email, salt, hashPassword(input.Password, salt))
+	inserted, err := dbgen.New(a.db).CreateLocalAccount(r.Context(), dbgen.CreateLocalAccountParams{
+		Email:        input.Email,
+		PasswordSalt: salt,
+		PasswordHash: hashPassword(input.Password, salt),
+	})
 
 	if err != nil {
 		http.Error(w, "Could not create account", http.StatusInternalServerError)
 		return
 	}
-	if result.RowsAffected() == 0 {
+	if inserted == 0 {
 		http.Error(w, "Account already exists", http.StatusConflict)
 		return
 	}
