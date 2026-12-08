@@ -1,8 +1,10 @@
 services:
   api:
-    image: golang:1.26
+    build:
+      context: ./api
+      dockerfile: Dockerfile.dev
     working_dir: /app
-    command: ["sh", "-c", "go run ./cmd/migrate && exec go run ."]
+    command: ["sh", "-c", "go run ./cmd/migrate && sqlc generate && exec go run ."]
     environment:
       EXAMSIM_API_ADDR: ":8080"
       EXAMSIM_LOCAL_AUTH: "true"
@@ -16,6 +18,7 @@ services:
       - "127.0.0.1:8080:8080"
     volumes:
       - ./api:/app:ro
+      - ./api/internal/dbgen:/app/internal/dbgen
     depends_on:
       db:
         condition: service_healthy
