@@ -112,6 +112,10 @@ type LocalSession struct {
 	AccountID pgtype.UUID
 }
 
+type PendingPdfDeletion struct {
+	ObjectKey string
+}
+
 type Question struct {
 	ID          pgtype.UUID
 	ExamID      pgtype.UUID

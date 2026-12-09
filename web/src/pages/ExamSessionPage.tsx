@@ -131,7 +131,7 @@ function PreviewExam() {
   const solutions = Object.fromEntries(Object.entries(demoSolutions).map(([id, solution]) => [id, {
     correctChoiceIds: solution.choice ? [solution.choice] : [], explanation: solution.explanation,
   }]))
-  return <ExamPlayer session={session} questions={demoQuestions} solutions={solutions} title="CS101 demo" reference={exam.referenceUrl} preview />
+  return <ExamPlayer session={session} questions={demoQuestions} solutions={solutions} title={exam.title} reference={exam.referenceUrl} preview />
 }
 
 function ServerExam({ id }: { id: string }) {

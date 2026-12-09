@@ -1,4 +1,4 @@
-import { defaultSettings } from '../exam/fixtures'
+import { defaultSettings, exam } from '../exam/fixtures'
 import type { Paper } from './types'
 
 let connection: Promise<IDBDatabase> | undefined
@@ -35,7 +35,7 @@ function initialPapers(): Paper[] {
     {
       ...common,
       id: 'cs101-practice',
-      title: 'Introduction to Computer Science',
+      title: exam.title,
       course: 'CS101',
       filename: 'CS101_Practice_Assessment.pdf',
       size: 5024,

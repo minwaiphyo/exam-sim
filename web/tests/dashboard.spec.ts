@@ -88,6 +88,44 @@ test('retries a failed server conversion and rejects an invalid PDF', async ({ p
   await expect(page.getByRole('alert')).toContainText('Choose a readable PDF')
 })
 
+test('confirms deletion of an uploaded paper and keeps the CS101 sample in the library', async ({ page }) => {
+  const api = await mockDashboardApi(page)
+  api.failImport()
+  await page.goto('/')
+  const library = page.getByRole('navigation', { name: 'Paper library' })
+  const paper = library.getByRole('button', { name: /Uploaded practice paper/ })
+  await paper.click()
+  const actions = page.locator('.source-paper-actions')
+  await expect(actions.getByRole('button', { name: 'View PDF' })).toBeVisible()
+  await actions.getByRole('button', { name: 'Delete', exact: true }).click()
+  const confirmation = page.getByRole('dialog', { name: 'Delete uploaded paper?' })
+  await expect(confirmation).toContainText('saved attempts')
+  await confirmation.getByRole('button', { name: 'Cancel' }).click()
+  await expect(paper).toBeVisible()
+
+  await actions.getByRole('button', { name: 'Delete', exact: true }).click()
+  const deleted = page.waitForResponse((response) => response.request().method() === 'DELETE')
+  await confirmation.getByRole('button', { name: 'Delete paper' }).click()
+  expect((await deleted).status()).toBe(204)
+  await expect(confirmation).not.toBeVisible()
+  await expect(paper).toHaveCount(0)
+  await expect(library.getByRole('button', { name: /Introduction to Computer Science/ })).toBeVisible()
+  await expect(actions.getByRole('button', { name: 'Delete', exact: true })).toHaveCount(0)
+
+  await page.reload()
+  await expect(library.getByRole('button', { name: /Introduction to Computer Science/ })).toBeVisible()
+  await expect(paper).toHaveCount(0)
+})
+
+test('displays the renamed CS101 sample without a Delete button', async ({ page }) => {
+  await mockDashboardApi(page)
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: '[Sample Paper] Introduction to Computer Science', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Start assessment' })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'View PDF' })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Delete', exact: true })).toHaveCount(0)
+})
+
 test('reports and retries a published-exam list failure', async ({ page }) => {
   await mockDashboardApi(page)
   let serveError = true
