@@ -730,7 +730,7 @@
   background: #edf7fe;
   border-color: #54a3d3;
 }
-.upload-dialog-body:has(input:focus-visible) .upload-dropzone {
+#paper-file:focus-visible + .upload-dropzone {
   outline: 3px solid #399fda;
   outline-offset: 3px;
 }
@@ -763,6 +763,61 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+.upload-attachments {
+  display: grid;
+  gap: 16px;
+  margin-top: 20px;
+}
+.upload-attachment {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+.upload-attachment > span {
+  font-weight: 600;
+}
+.upload-attachment small {
+  color: #5f7485;
+  font-size: inherit;
+  font-weight: 400;
+}
+.upload-attachment input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 5px;
+  border: 1px solid #dce5ec;
+  border-radius: 5px;
+  background: #f8fbfd;
+  color: #425968;
+  font: inherit;
+}
+.upload-attachment input::file-selector-button {
+  min-height: 36px;
+  margin-inline-end: 12px;
+  padding: 0 14px;
+  border: 1px solid #cad8e3;
+  border-radius: 4px;
+  background: #fff;
+  color: var(--navy);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.upload-attachment input:not(:disabled)::file-selector-button:hover {
+  background: #edf7fe;
+  border-color: #9dc1d8;
+}
+.upload-attachment input:disabled {
+  opacity: 0.6;
+}
+.upload-attachment input:disabled::file-selector-button {
+  cursor: default;
+}
+.upload-review-note {
+  margin: 18px 0 0;
+}
+
 .upload-explainer {
   display: flex;
   align-items: flex-start;
