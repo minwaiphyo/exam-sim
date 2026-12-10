@@ -21,6 +21,8 @@ import (
 type localAuth struct {
 	db            *pgxpool.Pool
 	secureCookies bool
+	publicOrigin  string
+	verification  verificationEmail
 }
 
 type credentials struct {
@@ -28,30 +30,65 @@ type credentials struct {
 	Password string `json:"password"`
 }
 
-func readCredentials(w http.ResponseWriter, r *http.Request) (credentials, bool) {
-	var input credentials
+func (a localAuth) registerRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/auth/signup", a.signup)
+	mux.HandleFunc("POST /api/auth/login", a.login)
+	mux.HandleFunc("POST /api/auth/logout", a.logout)
+	mux.HandleFunc("POST /api/auth/verify-email", a.verifyEmail)
+	mux.HandleFunc("POST /api/auth/resend-verification", a.resendVerification)
+	mux.HandleFunc("POST /api/auth/forgot-password", a.forgotPassword)
+	mux.HandleFunc("POST /api/auth/reset-password", a.resetPassword)
+	mux.HandleFunc("GET /api/me", a.me)
+}
+
+func readAuthJSON(w http.ResponseWriter, r *http.Request, destination any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 
-	if err := decoder.Decode(&input); err != nil {
+	if err := decoder.Decode(destination); err != nil {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
-		return input, false
+		return false
 	}
 	if err := decoder.Decode(&struct{}{}); err != io.EOF {
 		http.Error(w, "Expected one JSON object", http.StatusBadRequest)
-		return input, false
+		return false
 	}
+	return true
+}
 
-	input.Email = strings.ToLower(strings.TrimSpace(input.Email))
-	address, err := mail.ParseAddress(input.Email)
-	if err != nil || address.Address != input.Email ||
-		len(input.Email) > 254 || len(input.Password) == 0 || len(input.Password) > 1024 {
+func readCredentials(w http.ResponseWriter, r *http.Request) (credentials, bool) {
+	var input credentials
+	ok := readAuthJSON(w, r, &input) && validateCredentials(w, &input)
+	return input, ok
+}
+
+func validateCredentials(w http.ResponseWriter, input *credentials) bool {
+	email, valid := normalizeAuthEmail(input.Email)
+	if !valid || len(input.Password) == 0 || len(input.Password) > 1024 {
 		http.Error(w, "Invalid email or password", http.StatusBadRequest)
-		return input, false
+		return false
 	}
+	input.Email = email
+	return true
+}
 
-	return input, true
+func normalizeAuthEmail(value string) (string, bool) {
+	email := strings.ToLower(strings.TrimSpace(value))
+	address, err := mail.ParseAddress(email)
+	return email, err == nil && address.Address == email && len(email) <= 254
+}
+
+func validateNewPassword(w http.ResponseWriter, password string) bool {
+	if utf8.RuneCountInString(password) < 12 {
+		http.Error(w, "Use at least 12 characters", http.StatusBadRequest)
+		return false
+	}
+	if len(password) > 1024 {
+		http.Error(w, "Password is too long", http.StatusBadRequest)
+		return false
+	}
+	return true
 }
 
 func hashPassword(password string, salt []byte) []byte {
@@ -59,12 +96,12 @@ func hashPassword(password string, salt []byte) []byte {
 }
 
 func (a localAuth) signup(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	input, ok := readCredentials(w, r)
 	if !ok {
 		return
 	}
-	if utf8.RuneCountInString(input.Password) < 12 {
-		http.Error(w, "Use at least 12 characters", http.StatusBadRequest)
+	if !validateNewPassword(w, input.Password) {
 		return
 	}
 
@@ -74,22 +111,34 @@ func (a localAuth) signup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	inserted, err := dbgen.New(a.db).CreateLocalAccount(r.Context(), dbgen.CreateLocalAccountParams{
-		Email:        input.Email,
-		PasswordSalt: salt,
-		PasswordHash: hashPassword(input.Password, salt),
+	ctx := r.Context()
+	passwordHash := hashPassword(input.Password, salt)
+	var code string
+	var exists bool
+	err := pgx.BeginFunc(ctx, a.db, func(tx pgx.Tx) error {
+		q := dbgen.New(tx)
+		accountID, err := q.CreateLocalAccount(ctx, dbgen.CreateLocalAccountParams{
+			Email: input.Email, PasswordSalt: salt, PasswordHash: passwordHash,
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			exists = true
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		code, err = a.issueVerificationCode(ctx, q, accountID)
+		return err
 	})
-
 	if err != nil {
 		http.Error(w, "Could not create account", http.StatusInternalServerError)
 		return
 	}
-	if inserted == 0 {
-		http.Error(w, "Account already exists", http.StatusConflict)
+	if exists {
+		http.Error(w, "An account already exists. Sign in to continue.", http.StatusConflict)
 		return
 	}
-
-	w.WriteHeader(http.StatusCreated)
+	a.sendVerificationCode(w, r, input.Email, code, http.StatusCreated)
 }
 
 func (a localAuth) login(w http.ResponseWriter, r *http.Request) {
@@ -99,24 +148,40 @@ func (a localAuth) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	account, err := dbgen.New(a.db).GetLocalAccountCredentials(r.Context(), input.Email)
-
-	if errors.Is(err, pgx.ErrNoRows) {
+	account, ok := a.checkCredentials(w, r, input)
+	if !ok {
+		return
+	}
+	if !account.EmailVerifiedAt.Valid {
+		writeDashboardError(w, http.StatusForbidden, "email_unverified", "Verify your email before signing in.")
+		return
+	}
+	err := a.createSession(w, r, account.ID, account.PasswordHash)
+	if errors.Is(err, errPasswordChanged) {
 		http.Error(w, "Invalid email or password", http.StatusUnauthorized)
 		return
 	}
 	if err != nil {
-		http.Error(w, "Could not check credentials", http.StatusInternalServerError)
-		return
-	}
-	if subtle.ConstantTimeCompare(hashPassword(input.Password, account.PasswordSalt), account.PasswordHash) != 1 {
-		http.Error(w, "Invalid email or password", http.StatusUnauthorized)
-		return
-	}
-
-	if err := a.createSession(w, r, account.ID); err != nil {
 		http.Error(w, "Could not start your session. Please try again.", http.StatusServiceUnavailable)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a localAuth) checkCredentials(w http.ResponseWriter, r *http.Request, input credentials) (dbgen.GetLocalAccountCredentialsRow, bool) {
+	account, err := dbgen.New(a.db).GetLocalAccountCredentials(r.Context(), input.Email)
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		http.Error(w, "Invalid email or password", http.StatusUnauthorized)
+		return dbgen.GetLocalAccountCredentialsRow{}, false
+	}
+	if err != nil {
+		http.Error(w, "Could not check credentials", http.StatusInternalServerError)
+		return dbgen.GetLocalAccountCredentialsRow{}, false
+	}
+	if subtle.ConstantTimeCompare(hashPassword(input.Password, account.PasswordSalt), account.PasswordHash) != 1 {
+		http.Error(w, "Invalid email or password", http.StatusUnauthorized)
+		return dbgen.GetLocalAccountCredentialsRow{}, false
+	}
+	return account, true
 }

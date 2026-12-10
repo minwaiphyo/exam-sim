@@ -263,3 +263,29 @@ docker compose logs --tail=100 api db
 ```
 
 Related: [Project description](project-description.md) · [System design](system-design.md)
+
+## Email verification
+
+Run `docker compose up -d api` from the repository root to start PostgreSQL, Mailpit, and the API with the new configuration. Open the app's signup screen and use a test email address. Open [the local Mailpit inbox](http://127.0.0.1:8025), copy the six-digit verification code, then verify and sign in. Mailpit keeps development messages local. Existing accounts can sign in with their original password to reach the verification screen and request a code.
+
+### Password recovery
+
+On the sign-in screen, select **Forgot password?** and enter your account email. Open the reset link in Mailpit and set a new password. The link expires after 30 minutes and can be used once. Resetting your password signs out your existing sessions. If the account was awaiting email verification, the reset confirms email ownership too.
+
+The Go worker sends reset emails from a PostgreSQL queue and retries temporary delivery failures. Local reset links use the default frontend origin at `http://127.0.0.1:5173`.
+
+### Production email with Resend
+
+When a production host is ready, verify a sending domain in Resend and set these variables in the API runtime environment. [Resend domain setup](https://resend.com/docs/dashboard/domains/introduction) · [Resend SMTP settings](https://resend.com/docs/send-with-smtp)
+
+| Variable | Production value |
+| --- | --- |
+| `EXAMSIM_PUBLIC_ORIGIN` | The public HTTPS frontend origin used in reset links |
+| `EXAMSIM_SMTP_ADDR` | `smtp.resend.com:587` using STARTTLS |
+| `EXAMSIM_SMTP_FROM` | A sender on your Resend-verified domain |
+| `EXAMSIM_SMTP_USERNAME` | `resend` |
+| `EXAMSIM_SMTP_PASSWORD` | Your Resend API key |
+| `EXAMSIM_VERIFICATION_SECRET` | A stable, private random value of at least 32 characters |
+| `EXAMSIM_COOKIE_SECURE` | `true` when served over HTTPS |
+
+Keep the Resend key and verification secret in the hosting platform's secret settings, or in an ignored `.env.production` file on the server if you deploy with Compose. The repository's `compose.yaml` starts Mailpit for development. Use a production configuration that leaves Mailpit out.

@@ -28,11 +28,18 @@ func main() {
 		}
 		defer db.Close()
 
-		auth := localAuth{db: db, secureCookies: os.Getenv("EXAMSIM_COOKIE_SECURE") == "true"}
-		mux.HandleFunc("POST /api/auth/signup", auth.signup)
-		mux.HandleFunc("POST /api/auth/login", auth.login)
-		mux.HandleFunc("POST /api/auth/logout", auth.logout)
-		mux.HandleFunc("GET /api/me", auth.me)
+		secureCookies := os.Getenv("EXAMSIM_COOKIE_SECURE") == "true"
+		verification, err := configureVerification(secureCookies)
+		if err != nil {
+			log.Fatal(err)
+		}
+		publicOrigin, err := passwordResetOrigin(os.Getenv("EXAMSIM_PUBLIC_ORIGIN"), secureCookies)
+		if err != nil {
+			log.Fatal(err)
+		}
+		auth := localAuth{db: db, secureCookies: secureCookies, publicOrigin: publicOrigin, verification: verification}
+		auth.registerRoutes(mux)
+		go auth.runPasswordResetWorker(context.Background())
 		auth.registerDashboardRoutes(mux)
 		auth.registerAttemptRoutes(mux)
 		if dir := os.Getenv("EXAMSIM_PDF_DIR"); dir != "" {

@@ -11,10 +11,11 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const createLocalAccount = `-- name: CreateLocalAccount :execrows
+const createLocalAccount = `-- name: CreateLocalAccount :one
 INSERT INTO local_accounts (email, password_salt, password_hash)
 VALUES ($1, $2, $3)
 ON CONFLICT (email) DO NOTHING
+RETURNING id
 `
 
 type CreateLocalAccountParams struct {
@@ -23,29 +24,67 @@ type CreateLocalAccountParams struct {
 	PasswordHash []byte
 }
 
-func (q *Queries) CreateLocalAccount(ctx context.Context, arg CreateLocalAccountParams) (int64, error) {
-	result, err := q.db.Exec(ctx, createLocalAccount, arg.Email, arg.PasswordSalt, arg.PasswordHash)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+func (q *Queries) CreateLocalAccount(ctx context.Context, arg CreateLocalAccountParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, createLocalAccount, arg.Email, arg.PasswordSalt, arg.PasswordHash)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const getLocalAccountCredentials = `-- name: GetLocalAccountCredentials :one
-SELECT id, password_salt, password_hash
+SELECT id, password_salt, password_hash, email_verified_at
 FROM local_accounts
 WHERE email = $1
 `
 
 type GetLocalAccountCredentialsRow struct {
-	ID           pgtype.UUID
-	PasswordSalt []byte
-	PasswordHash []byte
+	ID              pgtype.UUID
+	PasswordSalt    []byte
+	PasswordHash    []byte
+	EmailVerifiedAt pgtype.Timestamptz
 }
 
 func (q *Queries) GetLocalAccountCredentials(ctx context.Context, email string) (GetLocalAccountCredentialsRow, error) {
 	row := q.db.QueryRow(ctx, getLocalAccountCredentials, email)
 	var i GetLocalAccountCredentialsRow
-	err := row.Scan(&i.ID, &i.PasswordSalt, &i.PasswordHash)
+	err := row.Scan(
+		&i.ID,
+		&i.PasswordSalt,
+		&i.PasswordHash,
+		&i.EmailVerifiedAt,
+	)
 	return i, err
+}
+
+const lockAccountPasswordHash = `-- name: LockAccountPasswordHash :one
+SELECT password_hash FROM local_accounts WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockAccountPasswordHash(ctx context.Context, id pgtype.UUID) ([]byte, error) {
+	row := q.db.QueryRow(ctx, lockAccountPasswordHash, id)
+	var password_hash []byte
+	err := row.Scan(&password_hash)
+	return password_hash, err
+}
+
+const lockUnverifiedAccount = `-- name: LockUnverifiedAccount :one
+SELECT id FROM local_accounts
+WHERE id = $1 AND email_verified_at IS NULL
+FOR UPDATE
+`
+
+func (q *Queries) LockUnverifiedAccount(ctx context.Context, id pgtype.UUID) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, lockUnverifiedAccount, id)
+	var id_2 pgtype.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
+const markLocalEmailVerified = `-- name: MarkLocalEmailVerified :exec
+UPDATE local_accounts SET email_verified_at = now() WHERE id = $1
+`
+
+func (q *Queries) MarkLocalEmailVerified(ctx context.Context, id pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, markLocalEmailVerified, id)
+	return err
 }

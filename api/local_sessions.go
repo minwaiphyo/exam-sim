@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -18,6 +19,8 @@ import (
 const sessionCookieName = "examsim_session"
 const sessionLifetime = 8 * time.Hour
 
+var errPasswordChanged = errors.New("password changed before session creation")
+
 func (a localAuth) setSessionCookie(w http.ResponseWriter, value string, expires time.Time, maxAge int) {
 	http.SetCookie(w, &http.Cookie{
 		Name: sessionCookieName, Value: value, Path: "/",
@@ -26,7 +29,7 @@ func (a localAuth) setSessionCookie(w http.ResponseWriter, value string, expires
 	})
 }
 
-func (a localAuth) createSession(w http.ResponseWriter, r *http.Request, accountID pgtype.UUID) error {
+func (a localAuth) createSession(w http.ResponseWriter, r *http.Request, accountID pgtype.UUID, passwordHash []byte) error {
 	var randomBytes [32]byte
 	if _, err := rand.Read(randomBytes[:]); err != nil {
 		return err
@@ -41,6 +44,13 @@ func (a localAuth) createSession(w http.ResponseWriter, r *http.Request, account
 	}
 	defer transaction.Rollback(r.Context())
 	queries := dbgen.New(transaction)
+	currentHash, err := queries.LockAccountPasswordHash(r.Context(), accountID)
+	if err != nil {
+		return err
+	}
+	if subtle.ConstantTimeCompare(passwordHash, currentHash) != 1 {
+		return errPasswordChanged
+	}
 
 	// Rotate this browser's old session on login. Other devices stay signed in.
 	if cookie, err := r.Cookie(sessionCookieName); err == nil {
