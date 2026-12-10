@@ -56,7 +56,7 @@ FROM next_job WHERE j.id = next_job.id RETURNING j.*;
 SELECT * FROM import_jobs WHERE id = $1 AND claim_token = $2 AND status = 'processing'
 AND lease_expires_at > clock_timestamp() FOR UPDATE;
 
--- name: SaveImportProgress :exec
+-- name: SaveImportProgress :execrows
 UPDATE import_jobs SET pages_processed = $3 WHERE id = $1 AND claim_token = $2 AND status = 'processing';
 
 -- name: CompleteImportJob :execrows

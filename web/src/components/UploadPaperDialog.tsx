@@ -89,13 +89,27 @@ export function UploadPaperDialog({
             </span>
             <small>PDF files only · Up to 20 MB per file</small>
           </label>
-          <label>Answer key PDF (optional)
-            <input type="file" accept=".pdf,application/pdf" disabled={busy} onChange={(event) => setAnswerKey(event.target.files?.[0])} />
-          </label>
-          <label>Reference sheet PDF (optional)
-            <input type="file" accept=".pdf,application/pdf" disabled={busy} onChange={(event) => setReference(event.target.files?.[0])} />
-          </label>
-          <p>Review the extracted questions before making the exam available for practice.</p>
+          <div className="upload-attachments">
+            <label className="upload-attachment">
+              <span>Answer key PDF <small>(optional)</small></span>
+              <input
+                type="file"
+                accept=".pdf,application/pdf"
+                disabled={busy}
+                onChange={(event) => setAnswerKey(event.target.files?.[0])}
+              />
+            </label>
+            <label className="upload-attachment">
+              <span>Reference sheet PDF <small>(optional)</small></span>
+              <input
+                type="file"
+                accept=".pdf,application/pdf"
+                disabled={busy}
+                onChange={(event) => setReference(event.target.files?.[0])}
+              />
+            </label>
+          </div>
+          <p className="upload-review-note">Review the extracted questions before making the exam available for practice.</p>
           {error && (
             <p className="upload-error" role="alert">
               {error}

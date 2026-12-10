@@ -130,6 +130,9 @@ func (a localAuth) startExamAttempt(w http.ResponseWriter, r *http.Request, user
 		if err := q.LockExamStudent(ctx, userID); err != nil {
 			return err
 		}
+		if _, err := q.LockPublishedExamForAttempt(ctx, row.ID); err != nil {
+			return err
+		}
 		if key != "" {
 			previous, err := q.FindAttemptStartKey(ctx, dbgen.FindAttemptStartKeyParams{UserID: userID, ExamID: row.ID, IdempotencyKey: pgtype.Text{String: key, Valid: true}})
 			if err == nil {

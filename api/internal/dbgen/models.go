@@ -131,6 +131,10 @@ type PasswordResetRequest struct {
 	DeliveryAttempts int32
 }
 
+type PendingPdfDeletion struct {
+	ObjectKey string
+}
+
 type Question struct {
 	ID          pgtype.UUID
 	ExamID      pgtype.UUID

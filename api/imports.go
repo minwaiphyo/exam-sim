@@ -51,6 +51,7 @@ func (a localAuth) registerImportRoutes(mux *http.ServeMux, dir string) error {
 	mux.HandleFunc("POST /api/imports/{id}/retry", a.withDashboardAccount(p.retry))
 	mux.HandleFunc("POST /api/imports/{id}/publish", a.withDashboardAccount(p.publish))
 	mux.HandleFunc("GET /api/documents/{id}", a.withDashboardAccount(p.document))
+	mux.HandleFunc("DELETE /api/exams/{id}", a.withDashboardAccount(p.deleteExam))
 	go p.runWorker()
 	return nil
 }
@@ -84,11 +85,17 @@ func (p paperImports) list(w http.ResponseWriter, r *http.Request, owner pgtype.
 	result := make([]importedPaper, 0, len(exams))
 	for _, exam := range exams {
 		job, err := q.LatestImportJob(ctx, exam.ID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
 		if err != nil {
 			reportExamError(w, err)
 			return
 		}
 		item, err := describeImport(ctx, q, exam, job)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
 		if err != nil {
 			reportExamError(w, err)
 			return
@@ -385,6 +392,9 @@ func (p paperImports) runWorker() {
 	for range ticker.C {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		q := dbgen.New(p.db)
+		if err := p.cleanupDeletedPDFs(ctx, q); err != nil {
+			log.Printf("Could not clean up deleted PDFs: %v", err)
+		}
 		err := q.ExpireImportJobs(ctx)
 		var job dbgen.ImportJob
 		if err == nil {
@@ -401,7 +411,7 @@ func (p paperImports) runWorker() {
 		ctx, cancel = context.WithTimeout(context.Background(), 7*time.Minute)
 		err = p.convert(ctx, job)
 		cancel()
-		if err == nil {
+		if err == nil || errors.Is(err, pgx.ErrNoRows) {
 			continue
 		}
 		log.Printf("Import job %s: %v", job.ID.String(), err)

@@ -138,8 +138,12 @@ func (p paperImports) readPages(ctx context.Context, job dbgen.ImportJob, doc db
 			}
 		}
 		*processed += 1
-		if err = dbgen.New(p.db).SaveImportProgress(ctx, dbgen.SaveImportProgressParams{ID: job.ID, ClaimToken: job.ClaimToken, PagesProcessed: *processed}); err != nil {
+		count, err := dbgen.New(p.db).SaveImportProgress(ctx, dbgen.SaveImportProgressParams{ID: job.ID, ClaimToken: job.ClaimToken, PagesProcessed: *processed})
+		if err != nil {
 			return nil, err
+		}
+		if count == 0 {
+			return nil, pgx.ErrNoRows
 		}
 	}
 	return pages, nil
