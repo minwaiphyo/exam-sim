@@ -49,6 +49,14 @@ type Document struct {
 	UpdatedAt        pgtype.Timestamptz
 }
 
+type EmailVerificationCode struct {
+	AccountID         pgtype.UUID
+	CodeDigest        []byte
+	ExpiresAt         pgtype.Timestamptz
+	ResendAfter       pgtype.Timestamptz
+	AttemptsRemaining int16
+}
+
 type Exam struct {
 	ID               pgtype.UUID
 	OwnerID          pgtype.UUID
@@ -98,11 +106,12 @@ type ImportJob struct {
 }
 
 type LocalAccount struct {
-	Email        string
-	PasswordSalt []byte
-	PasswordHash []byte
-	CreatedAt    pgtype.Timestamptz
-	ID           pgtype.UUID
+	Email           string
+	PasswordSalt    []byte
+	PasswordHash    []byte
+	CreatedAt       pgtype.Timestamptz
+	ID              pgtype.UUID
+	EmailVerifiedAt pgtype.Timestamptz
 }
 
 type LocalSession struct {
@@ -110,6 +119,16 @@ type LocalSession struct {
 	CreatedAt pgtype.Timestamptz
 	ExpiresAt pgtype.Timestamptz
 	AccountID pgtype.UUID
+}
+
+type PasswordResetRequest struct {
+	AccountID        pgtype.UUID
+	TokenDigest      []byte
+	DeliveryNonce    []byte
+	ExpiresAt        pgtype.Timestamptz
+	ResendAfter      pgtype.Timestamptz
+	NextDeliveryAt   pgtype.Timestamptz
+	DeliveryAttempts int32
 }
 
 type PendingPdfDeletion struct {

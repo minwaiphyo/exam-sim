@@ -27,6 +27,15 @@ func (q *Queries) CreateLocalSession(ctx context.Context, arg CreateLocalSession
 	return err
 }
 
+const deleteAccountSessions = `-- name: DeleteAccountSessions :exec
+DELETE FROM local_sessions WHERE account_id = $1
+`
+
+func (q *Queries) DeleteAccountSessions(ctx context.Context, accountID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteAccountSessions, accountID)
+	return err
+}
+
 const deleteExpiredLocalSessions = `-- name: DeleteExpiredLocalSessions :exec
 DELETE FROM local_sessions WHERE expires_at <= now()
 `
@@ -49,7 +58,7 @@ const getActiveLocalSessionAccount = `-- name: GetActiveLocalSessionAccount :one
 SELECT account.id, account.email
 FROM local_sessions AS session
 JOIN local_accounts AS account ON account.id = session.account_id
-WHERE session.token_hash = $1 AND session.expires_at > now()
+WHERE session.token_hash = $1 AND session.expires_at > now() AND account.email_verified_at IS NOT NULL
 `
 
 type GetActiveLocalSessionAccountRow struct {

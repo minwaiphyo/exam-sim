@@ -10,6 +10,12 @@ services:
       EXAMSIM_LOCAL_AUTH: "true"
       EXAMSIM_PDF_DIR: /var/lib/examsim/pdfs
       EXAMSIM_COOKIE_SECURE: "${EXAMSIM_COOKIE_SECURE:-false}"
+      EXAMSIM_VERIFICATION_SECRET: "${EXAMSIM_VERIFICATION_SECRET:-examsim-local-mailpit-verification-key}"
+      EXAMSIM_PUBLIC_ORIGIN: "${EXAMSIM_PUBLIC_ORIGIN:-http://127.0.0.1:5173}"
+      EXAMSIM_SMTP_ADDR: "${EXAMSIM_SMTP_ADDR:-mailpit:1025}"
+      EXAMSIM_SMTP_FROM: "${EXAMSIM_SMTP_FROM:-no-reply@examsim.test}"
+      EXAMSIM_SMTP_USERNAME: "${EXAMSIM_SMTP_USERNAME:-}"
+      EXAMSIM_SMTP_PASSWORD: "${EXAMSIM_SMTP_PASSWORD:-}"
       PGHOST: db
       PGDATABASE: examsim
       PGUSER: examsim
@@ -24,6 +30,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      mailpit:
+        condition: service_started
 
   db:
     image: postgres:17
@@ -42,6 +50,10 @@ services:
     ports:
       - "127.0.0.1:5433:5432"
 
+  mailpit:
+    image: axllent/mailpit:v1.27.4
+    ports:
+      - "127.0.0.1:8025:8025"
 
 volumes:
   postgres_data:

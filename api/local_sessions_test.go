@@ -68,10 +68,7 @@ func migrateTestDatabase(t *testing.T, pool *pgxpool.Pool) {
 
 func authRequest(a localAuth, method, path, body string, cookie *http.Cookie, origin string) *httptest.ResponseRecorder {
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /api/auth/signup", a.signup)
-	mux.HandleFunc("POST /api/auth/login", a.login)
-	mux.HandleFunc("POST /api/auth/logout", a.logout)
-	mux.HandleFunc("GET /api/me", a.me)
+	a.registerRoutes(mux)
 	request := httptest.NewRequest(method, "http://example.test"+path, strings.NewReader(body))
 	request.Header.Set("Content-Type", "application/json")
 	if cookie != nil {
@@ -92,11 +89,48 @@ func createAuthTestAccount(t *testing.T, a localAuth, email string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	a, code := captureVerificationEmail(a)
 	response := authRequest(a, "POST", "/api/auth/signup", string(body), nil, "")
 	if response.Code != http.StatusCreated {
 		t.Fatalf("signup: %d %s", response.Code, response.Body.String())
 	}
+	confirmAuthTestEmail(t, a, string(body), *code)
 	return string(body)
+}
+
+func captureVerificationEmail(a localAuth) (localAuth, *string) {
+	var code string
+	a.verification = verificationEmail{
+		key: []byte("temporary auth test verification key"),
+		send: func(_ context.Context, _, _, body string) error {
+			_, tail, _ := strings.Cut(body, "Your verification code is ")
+			code, _, _ = strings.Cut(tail, ".")
+			return nil
+		},
+	}
+	return a, &code
+}
+
+func confirmAuthTestEmail(t *testing.T, a localAuth, body, code string) {
+	t.Helper()
+	response := authRequest(a, "POST", "/api/auth/verify-email", verificationTestBody(t, body, code), nil, "")
+	if response.Code != http.StatusNoContent {
+		t.Fatalf("verify email: %d %s", response.Code, response.Body.String())
+	}
+}
+
+func verificationTestBody(t *testing.T, body, code string) string {
+	t.Helper()
+	var request map[string]string
+	if err := json.Unmarshal([]byte(body), &request); err != nil {
+		t.Fatal(err)
+	}
+	request["code"] = code
+	data, err := json.Marshal(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }
 
 func loginAuthTestAccount(t *testing.T, a localAuth, body string, oldCookie *http.Cookie) *http.Cookie {

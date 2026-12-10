@@ -30,6 +30,10 @@ test('signup explains the real flow and login redirects to the actual account', 
   await page.route('**/api/auth/signup', (route) =>
     route.fulfill({ status: 201 }),
   )
+  await page.route('**/api/auth/verify-email', (route) => {
+    expect(route.request().postDataJSON()).toMatchObject({ email, code: '123456' })
+    return route.fulfill({ status: 204 })
+  })
   await page.route('**/api/auth/login', (route) => {
     signedIn = true
     return route.fulfill({ status: 204 })
@@ -43,9 +47,10 @@ test('signup explains the real flow and login redirects to the actual account', 
   await page
     .getByRole('button', { name: 'Create account', exact: true })
     .click()
-  await expect(page.getByRole('status')).toHaveText(
-    'Account created. Sign in to continue.',
-  )
+  await expect(page.getByRole('status')).toHaveText('We sent a six-digit verification code.')
+  await page.getByLabel('Verification code').fill('123456')
+  await page.getByRole('button', { name: 'Verify email', exact: true }).click()
+  await expect(page.getByRole('status')).toHaveText('Email verified. Sign in to continue.')
   await expect(
     page.getByRole('heading', { name: 'Sign in', exact: true }),
   ).toBeVisible()

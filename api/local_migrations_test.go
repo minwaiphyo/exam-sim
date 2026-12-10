@@ -49,6 +49,24 @@ func TestMigrationsPreserveLegacyAuth(t *testing.T) {
 			}
 
 			migrateTestDatabase(t, pool)
+			body, err := json.Marshal(input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := authRequest(auth, http.MethodPost, "/api/auth/login", string(body), nil, ""); got.Code != http.StatusForbidden {
+				t.Fatalf("migrated email should require verification: %d %s", got.Code, got.Body)
+			}
+			if state.hasSessions {
+				cookie := &http.Cookie{Name: sessionCookieName, Value: token}
+				if got := authRequest(auth, http.MethodGet, "/api/me", "", cookie, ""); got.Code != http.StatusUnauthorized {
+					t.Fatalf("unverified legacy session returned %d", got.Code)
+				}
+			}
+			auth, code := captureVerificationEmail(auth)
+			if got := authRequest(auth, http.MethodPost, "/api/auth/resend-verification", string(body), nil, ""); got.Code != http.StatusNoContent {
+				t.Fatalf("resend for migrated account: %d %s", got.Code, got.Body)
+			}
+			confirmAuthTestEmail(t, auth, string(body), *code)
 			if state.hasSessions {
 				cookie := &http.Cookie{Name: sessionCookieName, Value: token}
 				response := authRequest(auth, http.MethodGet, "/api/me", "", cookie, "")
@@ -59,10 +77,6 @@ func TestMigrationsPreserveLegacyAuth(t *testing.T) {
 
 			// Reapplying migrations must leave the migrated account usable.
 			migrateTestDatabase(t, pool)
-			body, err := json.Marshal(input)
-			if err != nil {
-				t.Fatal(err)
-			}
 			loginAuthTestAccount(t, auth, string(body), nil)
 		})
 	}
