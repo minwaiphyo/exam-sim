@@ -173,9 +173,10 @@ export function DashboardPage({ email }: { email: string }) {
     { id: string; data: ExamDetail } | { id: string; error: string }
   >()
   const [modal, setModal] = useState<
-    'upload' | 'source' | 'settings' | 'review' | 'help' | 'retry' | 'history' | null
+    'upload' | 'source' | 'settings' | 'review' | 'help' | 'retry' | 'history' | 'delete' | null
   >(null)
   const [starting, setStarting] = useState(false)
+  const deletedPapers = useRef(new Set<string>())
   const startRequest = useRef(false)
   const startKey = useRef<{ examId: string; key: string } | null>(null)
 
@@ -183,7 +184,7 @@ export function DashboardPage({ email }: { email: string }) {
     const controller = new AbortController()
     dashboardApi.list(controller.signal)
       .then((items) => {
-        if (!controller.signal.aborted) setExams(items)
+        if (!controller.signal.aborted) setExams(items.filter((item) => !deletedPapers.current.has(item.id)))
       })
       .catch((cause: unknown) => {
         if (!controller.signal.aborted)
@@ -203,7 +204,7 @@ export function DashboardPage({ email }: { email: string }) {
       running = true
       try {
         const papers = await importApi.list(controller.signal)
-        if (!controller.signal.aborted) setLocalPapers(papers)
+        if (!controller.signal.aborted) setLocalPapers(papers.filter((paper) => !deletedPapers.current.has(paper.id)))
       } catch (cause) {
         if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Unable to load imports.')
       } finally {
@@ -837,14 +838,21 @@ export function DashboardPage({ email }: { email: string }) {
                     : 'No source PDF is attached.'}
                 </small>
               </div>
-              <button
-                className="button secondary"
-                disabled={!sourceUrl}
-                onClick={() => setModal('source')}
-              >
-                View PDF
-                <Icon name="chevronRight" size={15} />
-              </button>
+              <div className="source-paper-actions">
+                <button
+                  className="button secondary"
+                  disabled={!sourceUrl}
+                  onClick={() => setModal('source')}
+                >
+                  View PDF
+                  <Icon name="chevronRight" size={15} />
+                </button>
+                {!selected.demo && (
+                  <button className="button secondary delete-paper" onClick={() => setModal('delete')}>
+                    Delete
+                  </button>
+                )}
+              </div>
             </section>
           </>
         )}
@@ -858,6 +866,19 @@ export function DashboardPage({ email }: { email: string }) {
             selectPaper(paper.id)
             setFilter('all')
             setQuery('')
+          }}
+        />
+      )}
+      {modal === 'delete' && selected && !selected.demo && (
+        <DeletePaperDialog
+          title={selected.title}
+          onClose={() => setModal(null)}
+          onDelete={async () => {
+            await dashboardApi.remove(selected.id)
+            deletedPapers.current.add(selected.id)
+            setExams((current) => current.filter((paper) => paper.id !== selected.id))
+            setLocalPapers((current) => current.filter((paper) => paper.id !== selected.id))
+            selectPaper('')
           }}
         />
       )}
@@ -954,6 +975,38 @@ export function DashboardPage({ email }: { email: string }) {
         </Modal>
       )}
     </div>
+  )
+}
+
+function DeletePaperDialog({ title, onClose, onDelete }: {
+  title: string
+  onClose: () => void
+  onDelete: () => Promise<void>
+}) {
+  const [deleting, setDeleting] = useState(false)
+  const [error, setError] = useState('')
+  return (
+    <Modal title="Delete uploaded paper?" onClose={() => { if (!deleting) onClose() }}>
+      <div className="modal-body">
+        <p>Delete <strong>{title}</strong> and its PDFs, questions, saved attempts, and answers? This action is permanent.</p>
+        {error && <p className="upload-error" role="alert">{error}</p>}
+      </div>
+      <footer className="modal-footer">
+        <button className="button secondary" disabled={deleting} onClick={onClose}>Cancel</button>
+        <button className="button danger" disabled={deleting} onClick={async () => {
+          setDeleting(true)
+          setError('')
+          try {
+            await onDelete()
+          } catch (cause) {
+            setError(cause instanceof Error ? cause.message : 'The paper could not be deleted.')
+            setDeleting(false)
+          }
+        }}>
+          {deleting ? 'Deleting…' : 'Delete paper'}
+        </button>
+      </footer>
+    </Modal>
   )
 }
 

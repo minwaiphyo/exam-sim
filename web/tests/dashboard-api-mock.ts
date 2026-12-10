@@ -5,7 +5,7 @@ import type { PlayerQuestion, PlayerState } from '../src/exam/attemptApi'
 import type { ExamDetail, ExamListItem } from '../src/library/dashboardApi'
 
 export const demoSummary: ExamListItem = {
-  id: exam.backendId, title: 'Introduction to Computer Science', course: 'CS101', isDemo: true,
+  id: exam.backendId, title: exam.title, course: 'CS101', isDemo: true,
   questionCount: questions.length, durationMinutes: 60, activeAttempt: null, latestAttempt: null,
 }
 const demoDetail: ExamDetail = {
@@ -43,12 +43,20 @@ export async function mockDashboardApi(page: Page) {
       activeAttempt: last?.status === 'in_progress' ? { ...summary(last), settings: last.settings } : null,
     }, ...(published ? [{ ...demoSummary, id: uploadId, title: upload.title, isDemo: false, questionCount: 1 }] : [])] } })
   })
-  await page.route(`**/api/exams/${exam.backendId}`, (route) =>
-    route.fulfill({ json: { ...demoDetail, settings } }),
-  )
-  await page.route(`**/api/exams/${uploadId}`, (route) =>
-    route.fulfill({ json: { ...demoDetail, id: uploadId, title: upload.title, isDemo: false, questionCount: 1 } }),
-  )
+  await page.route(`**/api/exams/${exam.backendId}`, (route) => {
+    if (route.request().method() === 'DELETE') {
+      return route.fulfill({ status: 404, json: { error: { message: 'This exam resource was not found.' } } })
+    }
+    return route.fulfill({ json: { ...demoDetail, settings } })
+  })
+  await page.route(`**/api/exams/${uploadId}`, (route) => {
+    if (route.request().method() === 'DELETE') {
+      imported = null
+      published = false
+      return route.fulfill({ status: 204 })
+    }
+    return route.fulfill({ json: { ...demoDetail, id: uploadId, title: upload.title, isDemo: false, questionCount: 1 } })
+  })
   await page.route(`**/api/me/exams/${exam.backendId}/settings`, (route) => {
     settings = route.request().postDataJSON()
     return route.fulfill({ json: { examId: exam.backendId, ...settings } })

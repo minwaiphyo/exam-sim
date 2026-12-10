@@ -490,7 +490,7 @@ func (q *Queries) QueueImportJob(ctx context.Context, arg QueueImportJobParams) 
 	return i, err
 }
 
-const saveImportProgress = `-- name: SaveImportProgress :exec
+const saveImportProgress = `-- name: SaveImportProgress :execrows
 UPDATE import_jobs SET pages_processed = $3 WHERE id = $1 AND claim_token = $2 AND status = 'processing'
 `
 
@@ -500,9 +500,12 @@ type SaveImportProgressParams struct {
 	PagesProcessed int32
 }
 
-func (q *Queries) SaveImportProgress(ctx context.Context, arg SaveImportProgressParams) error {
-	_, err := q.db.Exec(ctx, saveImportProgress, arg.ID, arg.ClaimToken, arg.PagesProcessed)
-	return err
+func (q *Queries) SaveImportProgress(ctx context.Context, arg SaveImportProgressParams) (int64, error) {
+	result, err := q.db.Exec(ctx, saveImportProgress, arg.ID, arg.ClaimToken, arg.PagesProcessed)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const updateImportedChoice = `-- name: UpdateImportedChoice :execrows

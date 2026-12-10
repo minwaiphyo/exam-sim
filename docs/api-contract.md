@@ -25,7 +25,7 @@ An attempt summary contains `id`, `status` (`in_progress` or `submitted`), `star
 ```json
 {
   "id": "00000000-0000-4000-8000-000000000101",
-  "title": "Introduction to Computer Science",
+  "title": "[Sample Paper] Introduction to Computer Science",
   "course": "CS101",
   "description": "CS101 · Practice assessment",
   "isDemo": true,
@@ -90,3 +90,6 @@ Solutions are included after submission. The server enforces deadlines, account 
 | `POST /api/imports/{id}/retry` | Queues a new conversion run after a failed run. |
 | `POST /api/imports/{id}/publish` | Makes a successfully converted draft playable by its owner. |
 | `GET /api/documents/{id}` | Streams an authorized PDF preview. |
+| `DELETE /api/exams/{id}` | Deletes a private paper owned by the signed-in account. Returns `204` on success. |
+
+Deletion removes the exam, saved attempts and answers, metadata for unshared PDFs, and conversion history in one transaction. The worker removes the unshared PDF files from private storage and retries failed cleanup. The built-in CS101 sample remains available to every account. Requests to delete a sample or another account's paper return `404`.

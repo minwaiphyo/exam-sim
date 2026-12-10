@@ -38,16 +38,24 @@ export class ApiError extends Error {
   }
 }
 
-export async function request<T>(path: string, fallback: string, options?: RequestInit): Promise<T> {
+async function requestResponse(path: string, fallback: string, options?: RequestInit) {
   const response = await fetch(path, { credentials: 'same-origin', cache: 'no-store', ...options })
   if (!response.ok) {
     const body = await response.json().catch(() => null)
     throw new ApiError(body?.error?.message || fallback, body?.error?.code)
   }
-  return response.json()
+  return response
+}
+
+export async function request<T>(path: string, fallback: string, options?: RequestInit): Promise<T> {
+  return (await requestResponse(path, fallback, options)).json()
 }
 
 export const dashboardApi = {
+  async remove(id: string) {
+    await requestResponse(`/api/exams/${encodeURIComponent(id)}`, 'The paper could not be deleted.', { method: 'DELETE' })
+  },
+
   async list(signal: AbortSignal) {
     const { exams } = await request<{ exams: ExamListItem[] }>(
       '/api/exams', 'Your exams could not be loaded.', { signal },
