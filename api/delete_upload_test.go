@@ -79,6 +79,9 @@ func TestDeleteUploadedExam(t *testing.T) {
 					VALUES ($1, $2, 'question_paper', $3, 'prompt', 1)`, examID, questionID, documentID)
 				execute(t, "UPDATE import_jobs SET status = 'succeeded', finished_at = clock_timestamp() WHERE id = $1", jobID)
 				execute(t, "UPDATE exams SET publication_state = 'published', published_at = clock_timestamp() WHERE id = $1", examID)
+				// Published attachments are immutable while the exam still exists.
+				_, err := a.db.Exec(ctx, "DELETE FROM exam_documents WHERE exam_id = $1 AND role = 'question_paper'", examID)
+				requireExamConstraint(t, err, "exam_documents_published_locked")
 				attempt := decodeDashboardResponse[playerState](t, call(t, "POST", examURL+"/attempts", "", owner, 201), 201)
 				attemptURL := "/api/attempts/" + attempt.ID
 				call(t, "PUT", attemptURL+"/answers/"+questionID.String(), `{"expectedRevision":0,"response":{"value":"Answer","flagged":false,"eliminated":[]}}`, owner, 200)
@@ -94,6 +97,13 @@ func TestDeleteUploadedExam(t *testing.T) {
 			call(t, "DELETE", examURL, "", other, 404)
 			call(t, "GET", documentURL, "", owner, 200)
 			call(t, "DELETE", examURL, "", owner, 204)
+			var attachmentExists bool
+			if err := a.db.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM exam_documents WHERE exam_id = $1)", examID).Scan(&attachmentExists); err != nil {
+				t.Fatal(err)
+			}
+			if attachmentExists {
+				t.Fatal("deleting the exam did not cascade to its attachments")
+			}
 			call(t, "DELETE", examURL, "", owner, 404)
 			call(t, "POST", examURL+"/attempts", "", owner, 404)
 			call(t, "GET", documentURL, "", owner, 404)
