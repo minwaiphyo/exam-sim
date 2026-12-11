@@ -15,6 +15,8 @@ import (
 	"github.com/minwaiphyo/exam-sim/api/internal/dbgen"
 )
 
+var errVerificationResendThrottled = errors.New("verification resend limit reached")
+
 type verificationEmail struct {
 	key  []byte
 	send func(context.Context, string, string, string) error
@@ -62,6 +64,7 @@ func (a localAuth) resendVerification(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var code string
 	var alreadyVerified bool
+	var retry int
 	err := pgx.BeginFunc(ctx, a.db, func(tx pgx.Tx) error {
 		q := dbgen.New(tx)
 		_, err := q.LockUnverifiedAccount(ctx, account.ID)
@@ -73,9 +76,18 @@ func (a localAuth) resendVerification(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		code, err = a.issueVerificationCode(ctx, q, account.ID)
+		if err != nil {
+			return err
+		}
+		_, retry, err = a.takeAuthRateLimit(ctx, q, verificationResendsByEmail, input.Email)
+		if retry > 0 {
+			return errVerificationResendThrottled
+		}
 		return err
 	})
 	switch {
+	case errors.Is(err, errVerificationResendThrottled):
+		writeAuthRateLimit(w, retry)
 	case errors.Is(err, pgx.ErrNoRows):
 		w.Header().Set("Retry-After", "60")
 		http.Error(w, "Wait a minute before requesting another code.", http.StatusTooManyRequests)

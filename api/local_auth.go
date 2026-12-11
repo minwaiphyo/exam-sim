@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/mail"
+	"net/netip"
 	"strings"
 	"unicode/utf8"
 
@@ -19,10 +20,12 @@ import (
 )
 
 type localAuth struct {
-	db            *pgxpool.Pool
-	secureCookies bool
-	publicOrigin  string
-	verification  verificationEmail
+	db                 *pgxpool.Pool
+	secureCookies      bool
+	publicOrigin       string
+	verification       verificationEmail
+	trustedAuthProxies []netip.Prefix
+	rateMetrics        *authRateMetrics
 }
 
 type credentials struct {
@@ -31,13 +34,13 @@ type credentials struct {
 }
 
 func (a localAuth) registerRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("POST /api/auth/signup", a.signup)
-	mux.HandleFunc("POST /api/auth/login", a.login)
+	mux.HandleFunc("POST /api/auth/signup", a.limitAuthIP(signupsByIP, a.signup))
+	mux.HandleFunc("POST /api/auth/login", a.limitAuthIP(passwordChecksByIP, a.login))
 	mux.HandleFunc("POST /api/auth/logout", a.logout)
-	mux.HandleFunc("POST /api/auth/verify-email", a.verifyEmail)
-	mux.HandleFunc("POST /api/auth/resend-verification", a.resendVerification)
-	mux.HandleFunc("POST /api/auth/forgot-password", a.forgotPassword)
-	mux.HandleFunc("POST /api/auth/reset-password", a.resetPassword)
+	mux.HandleFunc("POST /api/auth/verify-email", a.limitAuthIP(passwordChecksByIP, a.verifyEmail))
+	mux.HandleFunc("POST /api/auth/resend-verification", a.limitAuthIP(passwordChecksByIP, a.resendVerification))
+	mux.HandleFunc("POST /api/auth/forgot-password", a.limitAuthIP(recoveryRequestsByIP, a.forgotPassword))
+	mux.HandleFunc("POST /api/auth/reset-password", a.limitAuthIP(passwordResetsByIP, a.resetPassword))
 	mux.HandleFunc("GET /api/me", a.me)
 }
 
@@ -169,7 +172,18 @@ func (a localAuth) login(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a localAuth) checkCredentials(w http.ResponseWriter, r *http.Request, input credentials) (dbgen.GetLocalAccountCredentialsRow, bool) {
-	account, err := dbgen.New(a.db).GetLocalAccountCredentials(r.Context(), input.Email)
+	ctx := r.Context()
+	q := dbgen.New(a.db)
+	window, retry, err := a.takeAuthRateLimit(ctx, q, passwordChecksByEmail, input.Email)
+	if err != nil {
+		http.Error(w, "Authentication is temporarily unavailable. Try again.", http.StatusServiceUnavailable)
+		return dbgen.GetLocalAccountCredentialsRow{}, false
+	}
+	if retry > 0 {
+		writeAuthRateLimit(w, retry)
+		return dbgen.GetLocalAccountCredentialsRow{}, false
+	}
+	account, err := q.GetLocalAccountCredentials(ctx, input.Email)
 
 	if errors.Is(err, pgx.ErrNoRows) {
 		http.Error(w, "Invalid email or password", http.StatusUnauthorized)
@@ -181,6 +195,12 @@ func (a localAuth) checkCredentials(w http.ResponseWriter, r *http.Request, inpu
 	}
 	if subtle.ConstantTimeCompare(hashPassword(input.Password, account.PasswordSalt), account.PasswordHash) != 1 {
 		http.Error(w, "Invalid email or password", http.StatusUnauthorized)
+		return dbgen.GetLocalAccountCredentialsRow{}, false
+	}
+	if err := q.ClearAuthRateLimitWindow(ctx, dbgen.ClearAuthRateLimitWindowParams{
+		Scope: passwordChecksByEmail.scope, SubjectKey: a.authRateKey(passwordChecksByEmail, input.Email), ExpiresAt: window,
+	}); err != nil {
+		http.Error(w, "Authentication is temporarily unavailable. Try again.", http.StatusServiceUnavailable)
 		return dbgen.GetLocalAccountCredentialsRow{}, false
 	}
 	return account, true

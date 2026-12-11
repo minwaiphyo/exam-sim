@@ -76,6 +76,18 @@ test('invalid credentials show the API error without navigating', async ({
   await expect(page).toHaveURL(/\/auth$/)
 })
 
+test('throttled sign-in shows when the student can retry', async ({ page }) => {
+  await page.route('**/api/auth/login', (route) =>
+    route.fulfill({ status: 429, headers: { 'Retry-After': '42' }, body: 'Too many attempts.' }),
+  )
+  await page.goto('/auth')
+  await page.getByLabel('Email', { exact: true }).fill(email)
+  await page.getByLabel('Password', { exact: true }).fill('x'.repeat(20))
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await expect(page.getByRole('status')).toHaveText('Too many attempts. Try again in 42 sec.')
+  await expect(page).toHaveURL(/\/auth$/)
+})
+
 test('session expiry preserves pending responses and restores the same attempt after login', async ({
   page,
 }) => {
