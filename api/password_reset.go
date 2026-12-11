@@ -60,9 +60,14 @@ func (a localAuth) forgotPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	digest := sha256.Sum256([]byte(passwordResetToken(a.verification.key, nonce[:])))
-	err := dbgen.New(a.db).QueuePasswordReset(r.Context(), dbgen.QueuePasswordResetParams{
-		Email: email, TokenDigest: digest[:], DeliveryNonce: nonce[:],
-	})
+	ctx := r.Context()
+	q := dbgen.New(a.db)
+	_, retry, err := a.takeAuthRateLimit(ctx, q, recoveryRequestsByEmail, email)
+	if err == nil && retry == 0 {
+		err = q.QueuePasswordReset(ctx, dbgen.QueuePasswordResetParams{
+			Email: email, TokenDigest: digest[:], DeliveryNonce: nonce[:],
+		})
+	}
 
 	timer := time.NewTimer(time.Until(replyAt))
 	defer timer.Stop()
@@ -94,12 +99,13 @@ func (a localAuth) resetPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	digest := sha256.Sum256([]byte(input.Token))
-	account, err := dbgen.New(a.db).FindUsablePasswordReset(ctx, digest[:])
+	reset, err := dbgen.New(a.db).FindUsablePasswordReset(ctx, digest[:])
 	if err != nil {
 		writePasswordResetError(w, err)
 		return
 	}
 
+	account := reset.AccountID
 	var salt [16]byte
 	if _, err := rand.Read(salt[:]); err != nil {
 		writePasswordResetError(w, err)
@@ -127,7 +133,12 @@ func (a localAuth) resetPassword(w http.ResponseWriter, r *http.Request) {
 		if err := q.DeleteEmailVerificationCode(ctx, account); err != nil {
 			return err
 		}
-		return q.DeleteAccountSessions(ctx, account)
+		if err := q.DeleteAccountSessions(ctx, account); err != nil {
+			return err
+		}
+		return q.ClearAuthRateLimit(ctx, dbgen.ClearAuthRateLimitParams{
+			Scope: passwordChecksByEmail.scope, SubjectKey: a.authRateKey(passwordChecksByEmail, reset.Email),
+		})
 	})
 	if err != nil {
 		writePasswordResetError(w, err)

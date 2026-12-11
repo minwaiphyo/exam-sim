@@ -13,6 +13,19 @@ function authRequest(path: string, body: (Credentials & { code?: string }) | { e
   })
 }
 
+async function authErrorMessage(response: Response) {
+  if (response.status === 429) {
+    const seconds = Number(response.headers.get('Retry-After'))
+    if (Number.isFinite(seconds) && seconds > 0) {
+      const duration = seconds >= 60
+        ? new Intl.NumberFormat('en', { style: 'unit', unit: 'minute' }).format(Math.ceil(seconds / 60))
+        : new Intl.NumberFormat('en', { style: 'unit', unit: 'second' }).format(seconds)
+      return 'Too many attempts. Try again in ' + duration + '.'
+    }
+  }
+  return (await response.text()).trim() || 'The request failed. Please try again.'
+}
+
 export default function AuthPage() {
   const [mode, setMode] = useState<Mode>('login')
   const [pending, setPending] = useState<Credentials | null>(null)
@@ -82,7 +95,7 @@ export default function AuthPage() {
           setMessage('Sign-in was denied.')
         }
       } else if (!response.ok) {
-        setMessage((await response.text()).trim() || 'The request failed. Please try again.')
+        setMessage(await authErrorMessage(response))
       } else {
         window.location.assign(next)
       }
@@ -103,7 +116,7 @@ export default function AuthPage() {
         { ...pending, code },
       )
       if (!response.ok) {
-        setMessage((await response.text()).trim() || 'The request failed. Please try again.')
+        setMessage(await authErrorMessage(response))
         return
       }
       if (code === undefined) {
@@ -138,7 +151,7 @@ export default function AuthPage() {
         ? await authRequest('forgot-password', { email })
         : await authRequest('reset-password', { token: resetToken, password })
       if (!response.ok) {
-        setMessage((await response.text()).trim() || 'The request failed. Please try again.')
+        setMessage(await authErrorMessage(response))
         return
       }
       if (resetToken === null) {
