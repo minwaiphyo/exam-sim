@@ -46,8 +46,8 @@ var minus = strings.NewReplacer("–", "-", "−", "-")
 func main() {
 	goldPath := flag.String("gold", "", "verified private JSON fixture")
 	pdf := flag.String("pdf", "", "original PDF for hash validation and hybrid extraction")
-	input := flag.String("pages", "", "baseline extraction text or Docling JSON")
-	mode := flag.String("mode", "native", "native, docling, hybrid or hybrid-docling")
+	input := flag.String("pages", "", "saved Poppler baseline text")
+	mode := flag.String("mode", "native", "native or hybrid")
 	policy := extraction.DefaultConfidencePolicy()
 	flag.Float64Var(&policy.MinCorrection, "reconcile-confidence", policy.MinCorrection, "Tesseract confidence threshold for a correction")
 	flag.Float64Var(&policy.MinScannedCritical, "critical-confidence", policy.MinScannedCritical, "Tesseract confidence threshold for numbers and symbols on scanned pages")
@@ -92,52 +92,26 @@ func run(goldPath, pdf, input, mode string, policy extraction.ConfidencePolicy) 
 	started := time.Now()
 	var pages []string
 	var document extraction.Document
-	var externalSeconds float64
 	switch mode {
-	case "hybrid", "hybrid-docling":
+	case "hybrid":
 		if pdf == "" {
 			return fmt.Errorf("hybrid requires -pdf")
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 7*time.Minute)
 		defer cancel()
-		if mode == "hybrid-docling" {
-			data, readErr := os.ReadFile(input)
-			if readErr != nil {
-				return readErr
-			}
-			var alternate extraction.LineOCRDocument
-			if err = json.Unmarshal(data, &alternate); err != nil {
-				return err
-			}
-			externalSeconds = alternate.EngineSeconds
-			document, err = extraction.CompareLineOCR(ctx, extraction.Commands{}, pdf, pageCount, alternate)
-		} else {
-			document, err = extraction.Hybrid(ctx, extraction.Commands{}, pdf, pageCount, policy, nil)
-		}
+		document, err = extraction.Hybrid(ctx, extraction.Commands{}, pdf, pageCount, policy, nil)
 		if err != nil {
 			return err
 		}
 		pages = document.TextPages()
-	case "native", "docling":
+	case "native":
 		raw, err = os.ReadFile(input)
 		if err != nil {
 			return err
 		}
-		if mode == "docling" {
-			if len(raw) > 0 && raw[0] == '{' {
-				var alternate extraction.LineOCRDocument
-				if err = json.Unmarshal(raw, &alternate); err != nil {
-					return err
-				}
-				pages, externalSeconds = alternate.TextPages, alternate.EngineSeconds
-			} else if err = json.Unmarshal(raw, &pages); err != nil {
-				return err
-			}
-		} else {
-			pages = strings.Split(string(raw), "\f")
-			if len(pages) == pageCount+1 && strings.TrimSpace(pages[len(pages)-1]) == "" {
-				pages = pages[:len(pages)-1]
-			}
+		pages = strings.Split(string(raw), "\f")
+		if len(pages) == pageCount+1 && strings.TrimSpace(pages[len(pages)-1]) == "" {
+			pages = pages[:len(pages)-1]
 		}
 	default:
 		return fmt.Errorf("unknown mode %q", mode)
@@ -155,7 +129,7 @@ func run(goldPath, pdf, input, mode string, policy extraction.ConfidencePolicy) 
 		CPUs                        int
 		WallSeconds                 float64
 		Metrics                     counts
-	}{mode, document.Version, runtime.GOOS, runtime.GOARCH, runtime.NumCPU(), time.Since(started).Seconds() + externalSeconds, metrics}
+	}{mode, document.Version, runtime.GOOS, runtime.GOARCH, runtime.NumCPU(), time.Since(started).Seconds(), metrics}
 	output := json.NewEncoder(os.Stdout)
 	output.SetIndent("", "  ")
 	return output.Encode(result)

@@ -43,10 +43,7 @@ func Hybrid(ctx context.Context, runner Runner, path string, count int, policy C
 		lines, err := readOCR(ctx, runner, page, prefix+".png", img.Bounds().Dx(), img.Bounds().Dy())
 		return lines, matchTokens(page.Lines, lines), err
 	}
-	return runHybrid(ctx, runner, path, count, progress, "tesseract", policy, read)
-}
 
-func runHybrid(ctx context.Context, runner Runner, path string, count int, progress func(int) error, engine string, policy ConfidencePolicy, read ocrReader) (Document, error) {
 	pages, err := ReadNative(ctx, runner, path, count)
 	if err != nil {
 		return Document{}, err
@@ -71,7 +68,7 @@ func runHybrid(ctx context.Context, runner Runner, path string, count int, progr
 		}
 		page.Visuals = detectRuledTables(preview, *page)
 		if needsOCR(*page) {
-			if err := acquireOCR(ctx, read, engine, prefix, page, &evidence[i], learned, policy, hasInk(preview)); err != nil {
+			if err := acquireOCR(ctx, read, prefix, page, &evidence[i], learned, policy, hasInk(preview)); err != nil {
 				return Document{}, err
 			}
 		} else {
@@ -90,7 +87,7 @@ func runHybrid(ctx context.Context, runner Runner, path string, count int, progr
 		page := &doc.Pages[i]
 		if page.Classification == "native" && hasLearnedAnomaly(*page, learned) {
 			prefix := tempImage(scratch, page.Number)
-			if err := acquireOCR(ctx, read, engine, prefix, page, &evidence[i], learned, policy, true); err != nil {
+			if err := acquireOCR(ctx, read, prefix, page, &evidence[i], learned, policy, true); err != nil {
 				return Document{}, err
 			}
 			_ = os.Remove(prefix + ".png")
@@ -100,7 +97,7 @@ func runHybrid(ctx context.Context, runner Runner, path string, count int, progr
 	return doc, nil
 }
 
-func acquireOCR(ctx context.Context, read ocrReader, engine, prefix string, page *Page, evidence *pageEvidence, learned map[string]map[string]int, policy ConfidencePolicy, ink bool) error {
+func acquireOCR(ctx context.Context, read ocrReader, prefix string, page *Page, evidence *pageEvidence, learned map[string]map[string]int, policy ConfidencePolicy, ink bool) error {
 	page.Classification = "blank"
 	if len(page.Lines) == 0 && !ink {
 		return nil
@@ -111,7 +108,7 @@ func acquireOCR(ctx context.Context, read ocrReader, engine, prefix string, page
 			return ctx.Err()
 		}
 		page.Classification = "unresolved"
-		page.Issues = append(page.Issues, Issue{Severity: "critical", Reason: "OCR could not verify this page. Review its original PDF region.", Box: Box{0, 0, page.Width, page.Height}, Source: engine})
+		page.Issues = append(page.Issues, Issue{Severity: "critical", Reason: "OCR could not verify this page. Review its original PDF region.", Box: Box{0, 0, page.Width, page.Height}, Source: "tesseract"})
 		return nil
 	}
 	if len(page.Lines) == 0 {
@@ -119,7 +116,7 @@ func acquireOCR(ctx context.Context, read ocrReader, engine, prefix string, page
 		page.Lines = mergeChoiceLabels(lines)
 		// A single OCR read can silently omit question boundaries and figures.
 		// Keep these pages in review until independent layout coverage is established.
-		page.Issues = append(page.Issues, Issue{Severity: "critical", Reason: "This page needs review for missing questions, choices, figures, or values.", Box: Box{0, 0, page.Width, page.Height}, Source: engine})
+		page.Issues = append(page.Issues, Issue{Severity: "critical", Reason: "This page needs review for missing questions, choices, figures, or values.", Box: Box{0, 0, page.Width, page.Height}, Source: "tesseract"})
 		for _, line := range lines {
 			for _, token := range line.Tokens {
 				if token.Confidence != nil && *token.Confidence < policy.MinScannedCritical && protected.MatchString(token.Text) {

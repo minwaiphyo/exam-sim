@@ -59,7 +59,7 @@ func TestImageOnlyPageRequiresReviewEvenWithRecognizedText(t *testing.T) {
 	read := func(_ context.Context, _ Page, _ string) ([]Line, []comparison, error) {
 		return []Line{{Tokens: []Token{{Reading: Reading{Text: "Recognized question"}}}}}, nil, nil
 	}
-	err := acquireOCR(context.Background(), read, "tesseract", "", &page, &pageEvidence{}, nil, DefaultConfidencePolicy(), true)
+	err := acquireOCR(context.Background(), read, "", &page, &pageEvidence{}, nil, DefaultConfidencePolicy(), true)
 	if err != nil {
 		t.Fatal(err)
 	}
