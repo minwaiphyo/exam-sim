@@ -9,15 +9,15 @@ import (
 	"strings"
 )
 
-// ReadLegacyText reproduces the default importer's page-level OCR fallback.
-func ReadLegacyText(ctx context.Context, runner Runner, path string, count int, progress func() error) ([]string, error) {
+// ReadAnswerKeyText retains column spacing for matching tabular answer keys.
+func ReadAnswerKeyText(ctx context.Context, runner Runner, path string, count int, progress func(int) error) ([]string, error) {
 	text, err := runner.Run(ctx, "pdftotext", "-layout", "-enc", "UTF-8", path, "-")
 	if err != nil {
 		return nil, fmt.Errorf("extract PDF text: %w", err)
 	}
 	raw := strings.Split(string(text), "\f")
 	pages := make([]string, count)
-	temp, err := os.MkdirTemp("", "examsim-ocr-")
+	temp, err := os.MkdirTemp("", "examsim-answer-key-")
 	if err != nil {
 		return nil, err
 	}
@@ -38,10 +38,8 @@ func ReadLegacyText(ctx context.Context, runner Runner, path string, count int, 
 			}
 			pages[i] = string(result)
 		}
-		if progress != nil {
-			if err = progress(); err != nil {
-				return nil, err
-			}
+		if err = progress(i + 1); err != nil {
+			return nil, err
 		}
 	}
 	return pages, nil

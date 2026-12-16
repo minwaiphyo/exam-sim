@@ -24,8 +24,7 @@ const maxPDFSize = 20 << 20
 
 type paperImports struct {
 	localAuth
-	dir    string
-	hybrid bool
+	dir string
 }
 
 type importedPaper struct {
@@ -46,11 +45,7 @@ func (a localAuth) registerImportRoutes(mux *http.ServeMux, dir string) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	mode := os.Getenv("EXAMSIM_PDF_EXTRACTOR")
-	if mode != "" && mode != "legacy" && mode != "hybrid" {
-		return errors.New("EXAMSIM_PDF_EXTRACTOR must be legacy or hybrid")
-	}
-	p := paperImports{localAuth: a, dir: dir, hybrid: mode == "hybrid"}
+	p := paperImports{localAuth: a, dir: dir}
 	mux.HandleFunc("GET /api/imports", a.withDashboardAccount(p.list))
 	mux.HandleFunc("POST /api/imports", a.withDashboardAccount(p.upload))
 	mux.HandleFunc("GET /api/imports/{id}", a.withDashboardAccount(p.review))

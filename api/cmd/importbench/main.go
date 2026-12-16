@@ -47,7 +47,7 @@ func main() {
 	goldPath := flag.String("gold", "", "verified private JSON fixture")
 	pdf := flag.String("pdf", "", "original PDF for hash validation and hybrid extraction")
 	input := flag.String("pages", "", "baseline extraction text or Docling JSON")
-	mode := flag.String("mode", "native", "legacy, native, docling, hybrid or hybrid-docling")
+	mode := flag.String("mode", "native", "native, docling, hybrid or hybrid-docling")
 	policy := extraction.DefaultConfidencePolicy()
 	flag.Float64Var(&policy.MinCorrection, "reconcile-confidence", policy.MinCorrection, "Tesseract confidence threshold for a correction")
 	flag.Float64Var(&policy.MinScannedCritical, "critical-confidence", policy.MinScannedCritical, "Tesseract confidence threshold for numbers and symbols on scanned pages")
@@ -118,16 +118,6 @@ func run(goldPath, pdf, input, mode string, policy extraction.ConfidencePolicy) 
 			return err
 		}
 		pages = document.TextPages()
-	case "legacy":
-		if pdf == "" {
-			return fmt.Errorf("legacy requires -pdf")
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 7*time.Minute)
-		defer cancel()
-		pages, err = extraction.ReadLegacyText(ctx, extraction.Commands{}, pdf, pageCount, nil)
-		if err != nil {
-			return err
-		}
 	case "native", "docling":
 		raw, err = os.ReadFile(input)
 		if err != nil {

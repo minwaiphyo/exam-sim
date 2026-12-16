@@ -172,32 +172,6 @@ func (q *Queries) CreateImportedChoice(ctx context.Context, arg CreateImportedCh
 	return err
 }
 
-const createImportedQuestion = `-- name: CreateImportedQuestion :one
-INSERT INTO questions (exam_id, position, type, prompt, model_answer)
-VALUES ($1, $2, $3, $4, $5) RETURNING id
-`
-
-type CreateImportedQuestionParams struct {
-	ExamID      pgtype.UUID
-	Position    int32
-	Type        string
-	Prompt      string
-	ModelAnswer pgtype.Text
-}
-
-func (q *Queries) CreateImportedQuestion(ctx context.Context, arg CreateImportedQuestionParams) (pgtype.UUID, error) {
-	row := q.db.QueryRow(ctx, createImportedQuestion,
-		arg.ExamID,
-		arg.Position,
-		arg.Type,
-		arg.Prompt,
-		arg.ModelAnswer,
-	)
-	var id pgtype.UUID
-	err := row.Scan(&id)
-	return id, err
-}
-
 const createImportedSource = `-- name: CreateImportedSource :exec
 INSERT INTO question_sources (exam_id, question_id, document_role, document_id, kind, page_number)
 VALUES ($1, $2, 'question_paper', $3, 'prompt', $4)

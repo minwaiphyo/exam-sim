@@ -52,7 +52,7 @@ func TestHybridPrivatePDF(t *testing.T) {
 	a := localAuth{db: authTestDatabase(t)}
 	_, cookie := createDashboardAccount(t, a, "hybrid-full@example.test")
 	_, other := createDashboardAccount(t, a, "hybrid-full-other@example.test")
-	p := paperImports{localAuth: a, dir: t.TempDir(), hybrid: true}
+	p := paperImports{localAuth: a, dir: t.TempDir()}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/imports", a.withDashboardAccount(p.upload))
 	mux.HandleFunc("GET /api/imports/{id}", a.withDashboardAccount(p.review))
@@ -105,7 +105,7 @@ func TestHybridPrivatePDF(t *testing.T) {
 	if job.RunNumber != 2 {
 		t.Fatalf("claimed run %d after cancellation, want retry run 2", job.RunNumber)
 	}
-	if err = p.convertHybrid(ctx, job); err != nil {
+	if err = p.convert(ctx, job); err != nil {
 		t.Fatal(err)
 	}
 	draft := call(http.MethodGet, base, nil, "", cookie, http.StatusOK)

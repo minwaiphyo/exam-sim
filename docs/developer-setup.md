@@ -266,7 +266,7 @@ Related: [Project description](project-description.md) · [System design](system
 
 ## Hybrid PDF import
 
-The CPU-only hybrid importer can be enabled with the Compose override. See [PDF extraction benchmark](ocr-benchmark.md) for the run command, review workflow and test results.
+Run `docker compose up -d --build api` to start the API with the CPU-only hybrid importer. See [PDF extraction benchmark](ocr-benchmark.md) for the review workflow and test results.
 
 ## Email verification
 

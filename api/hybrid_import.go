@@ -39,7 +39,7 @@ var answerGridSeparator = regexp.MustCompile(`[ \t]{2,}|\|`)
 var answerGridNumber = regexp.MustCompile(`^(?i:Q\s*)?(\d{1,4})[.):]?$`)
 var answerGridLabel = regexp.MustCompile(`^(?:[A-La-l][.)]?|\([A-La-l]\))$`)
 
-func (p paperImports) convertHybrid(ctx context.Context, job dbgen.ImportJob) error {
+func (p paperImports) convert(ctx context.Context, job dbgen.ImportJob) error {
 	q := dbgen.New(p.db)
 	doc, err := q.GetImportDocument(ctx, job.QuestionDocumentID)
 	if err != nil {
@@ -49,13 +49,14 @@ func (p paperImports) convertHybrid(ctx context.Context, job dbgen.ImportJob) er
 		return errors.New("invalid PDF storage key")
 	}
 	policy := extraction.DefaultConfidencePolicy()
-	converted, err := extraction.Hybrid(ctx, extraction.Commands{}, filepath.Join(p.dir, doc.ObjectKey), int(doc.PageCount.Int32), policy, func(page int) error {
+	saveProgress := func(page int) error {
 		count, err := q.SaveImportProgress(ctx, dbgen.SaveImportProgressParams{ID: job.ID, ClaimToken: job.ClaimToken, PagesProcessed: int32(page)})
 		if err == nil && count == 0 {
 			return pgx.ErrNoRows
 		}
 		return err
-	})
+	}
+	converted, err := extraction.Hybrid(ctx, extraction.Commands{}, filepath.Join(p.dir, doc.ObjectKey), int(doc.PageCount.Int32), policy, saveProgress)
 	if err != nil {
 		return err
 	}
@@ -79,8 +80,12 @@ func (p paperImports) convertHybrid(ctx context.Context, job dbgen.ImportJob) er
 		if err != nil {
 			return err
 		}
-		progress := doc.PageCount.Int32
-		pages, err := p.readPages(ctx, job, key, &progress)
+		if !filepath.IsLocal(key.ObjectKey) || filepath.Base(key.ObjectKey) != key.ObjectKey {
+			return errors.New("invalid answer key storage key")
+		}
+		pages, err := extraction.ReadAnswerKeyText(ctx, extraction.Commands{}, filepath.Join(p.dir, key.ObjectKey), int(key.PageCount.Int32), func(page int) error {
+			return saveProgress(len(converted.Pages) + page)
+		})
 		if err != nil {
 			return err
 		}
