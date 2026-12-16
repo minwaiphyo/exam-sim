@@ -103,6 +103,18 @@ type ImportJob struct {
 	RetryOfJobID        pgtype.UUID
 	ClaimToken          pgtype.UUID
 	LeaseExpiresAt      pgtype.Timestamptz
+	ExtractionVersion   pgtype.Text
+	ExtractionConfig    []byte
+}
+
+type ImportReviewIssue struct {
+	ID         pgtype.UUID
+	JobID      pgtype.UUID
+	PageNumber int32
+	Severity   string
+	Reason     string
+	Evidence   []byte
+	ResolvedAt pgtype.Timestamptz
 }
 
 type LocalAccount struct {

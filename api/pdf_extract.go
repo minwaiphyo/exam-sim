@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/minwaiphyo/exam-sim/api/internal/dbgen"
+	"github.com/minwaiphyo/exam-sim/api/internal/extraction"
 )
 
 var (
@@ -111,44 +111,19 @@ func (p paperImports) readPages(ctx context.Context, job dbgen.ImportJob, doc db
 		return nil, os.ErrNotExist
 	}
 	path := filepath.Join(p.dir, doc.ObjectKey)
-	output, err := pdfTool(ctx, "pdftotext", "-layout", "-enc", "UTF-8", path, "-")
-	if err != nil {
-		return nil, fmt.Errorf("extract PDF text: %w", err)
-	}
-	raw := strings.Split(output, "\f")
-	pages := make([]string, doc.PageCount.Int32)
-	temp, err := os.MkdirTemp("", "examsim-ocr-")
-	if err != nil {
-		return nil, err
-	}
-	defer os.RemoveAll(temp)
-	prefix := filepath.Join(temp, "page")
-	for i := range pages {
-		if i < len(raw) {
-			pages[i] = strings.TrimSpace(raw[i])
-		}
-		if pages[i] == "" {
-			number := strconv.Itoa(i + 1)
-			if _, err = pdfTool(ctx, "pdftoppm", "-f", number, "-l", number, "-scale-to", "1800", "-singlefile", "-png", path, prefix); err != nil {
-				return nil, err
-			}
-			pages[i], err = pdfTool(ctx, "tesseract", prefix+".png", "stdout")
-			if err != nil {
-				return nil, err
-			}
-		}
+	return extraction.ReadLegacyText(ctx, extraction.Commands{}, path, int(doc.PageCount.Int32), func() error {
 		*processed += 1
 		count, err := dbgen.New(p.db).SaveImportProgress(ctx, dbgen.SaveImportProgressParams{ID: job.ID, ClaimToken: job.ClaimToken, PagesProcessed: *processed})
-		if err != nil {
-			return nil, err
+		if err == nil && count == 0 {
+			return pgx.ErrNoRows
 		}
-		if count == 0 {
-			return nil, pgx.ErrNoRows
-		}
-	}
-	return pages, nil
+		return err
+	})
 }
 func (p paperImports) convert(ctx context.Context, job dbgen.ImportJob) error {
+	if p.hybrid {
+		return p.convertHybrid(ctx, job)
+	}
 	q := dbgen.New(p.db)
 	doc, err := q.GetImportDocument(ctx, job.QuestionDocumentID)
 	if err != nil {

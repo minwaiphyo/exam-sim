@@ -85,10 +85,15 @@ Solutions are included after submission. The server enforces deadlines, account 
 | --- | --- |
 | `POST /api/imports` | Accepts multipart fields `question_paper`, and optionally `answer_key` and `reference_sheet`. Returns the queued draft. |
 | `GET /api/imports` | Lists drafts and their current conversion status and progress. |
-| `GET /api/imports/{id}` | Returns the converted draft questions for review. |
+| `GET /api/imports/{id}` | Returns draft questions, source page numbers, and ordered text or crop blocks when available. |
 | `PUT /api/imports/{id}/draft` | Saves edits to prompts, model answers, and existing options. |
+| `GET /api/imports/{id}/issues` | Lists page-level review issues, evidence, and resolution state. |
+| `POST /api/imports/{id}/issues/{issueId}/resolve` | Saves a verified prompt and choices, optionally editing the selected draft question on the same page. Send `regionComplete: true` after verifying the full region. |
+| `GET /api/imports/{id}/crops/{sourceId}` | Renders a source crop for the draft owner. |
+| `GET /api/attempts/{id}/crops/{sourceId}` | Renders a crop from an authorized attempt subject to its navigation settings. |
+| `POST /api/imports/{id}/cancel` | Cancels a queued or processing conversion and leaves the draft available to retry. |
 | `POST /api/imports/{id}/retry` | Queues a new conversion run after a failed run. |
-| `POST /api/imports/{id}/publish` | Makes a successfully converted draft playable by its owner. |
+| `POST /api/imports/{id}/publish` | Makes a successfully converted draft playable by its owner. Unresolved critical issues return `409`. |
 | `GET /api/documents/{id}` | Streams an authorized PDF preview. |
 | `DELETE /api/exams/{id}` | Deletes a private paper owned by the signed-in account. Returns `204` on success. |
 

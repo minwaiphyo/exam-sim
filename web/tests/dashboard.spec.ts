@@ -53,6 +53,84 @@ test('uses the API to configure, start, save, resume, submit and review an attem
   await expect(page.getByRole('link', { name: /Review attempt from/ })).toBeVisible()
 })
 
+test('keeps publication blocked until the full source region is resolved', async ({ page }) => {
+  const api = await mockDashboardApi(page, [
+    { id: 'draft-q1', type: 'short_answer', prompt: 'First question', modelAnswer: '', choices: null, sourcePages: [1] },
+    { id: 'draft-q2', type: 'short_answer', prompt: 'Second question', modelAnswer: '', choices: null, sourcePages: [1] },
+  ])
+  const resolved = new Set<string>()
+  await page.route('**/api/imports/*/issues', (route) => route.fulfill({
+    json: [
+      { id: 'problem', page: 1, severity: 'critical', reason: 'Question region could not be read.', resolved: resolved.has('problem'),
+        evidence: { Source: 'tesseract', Original: 'raw OCR text', Box: { Left: 0, Top: 0, Right: 595, Bottom: 842 } } },
+      { id: 'second', page: 2, severity: 'critical', reason: 'This image-only page needs review for missing questions, choices, figures, or values.', resolved: resolved.has('second') },
+      { id: 'correction', page: 2, severity: 'info', reason: 'Automatic spelling correction.', resolved: false },
+      { id: 'warning', page: 3, severity: 'warning', reason: 'Nonblocking OCR warning.', resolved: false },
+    ],
+  }))
+  await page.route('**/api/imports/*/issues/*/resolve', (route) => {
+    const issueId = new URL(route.request().url()).pathname.split('/').at(-2)!
+    if (route.request().postDataJSON().regionComplete) resolved.add(issueId)
+    return route.fulfill({ json: { id: 'question' } })
+  })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Upload paper', exact: true }).click()
+  await page.locator('#paper-file').setInputFiles(path.resolve('public/mock/cs101-reference.pdf'))
+  await page.getByRole('button', { name: 'Upload & convert' }).click()
+  await expect(page.getByRole('progressbar', { name: 'PDF conversion progress' })).toBeVisible()
+  api.finishImport()
+  await page.getByRole('button', { name: 'Review conversion' }).click()
+
+  const editor = page.getByRole('dialog', { name: 'Review conversion' })
+  const publish = editor.getByRole('button', { name: 'Publish for practice' })
+  const resolve = editor.getByRole('button', { name: 'Resolve issues' })
+  await expect(publish).toBeDisabled()
+  await expect(resolve).toBeVisible()
+  await expect(editor.getByText('Question region could not be read.')).toHaveCount(0)
+  expect((await resolve.boundingBox())!.x).toBeLessThan((await publish.boundingBox())!.x)
+  await resolve.click()
+
+  const issues = page.getByRole('dialog', { name: 'Resolve issues' })
+  await expect(issues).toBeVisible()
+  const firstPage = issues.getByRole('region', { name: 'Page 1' })
+  const secondPage = issues.getByRole('region', { name: 'Page 2' })
+  await expect(firstPage).toBeVisible()
+  await expect(secondPage).toBeVisible()
+  await expect(secondPage.getByText('This page needs review for missing questions, choices, figures, or values.')).toBeVisible()
+  await expect(issues.getByText(/tesseract|raw OCR text/)).toHaveCount(0)
+  await expect(issues.getByText('Automatic spelling correction.')).toHaveCount(0)
+  await expect(issues.getByText('Nonblocking OCR warning.')).toHaveCount(0)
+  await firstPage.getByRole('button', { name: 'Repair region' }).click()
+  await expect(issues.getByRole('combobox')).toHaveCount(0)
+  await expect(issues.getByText(/tesseract|raw OCR text/)).toHaveCount(0)
+  const firstQuestion = firstPage.getByRole('group', { name: 'Question 1' })
+  const secondQuestion = firstPage.getByRole('group', { name: 'Question 2' })
+  await expect(firstQuestion).toBeVisible()
+  await expect(secondQuestion).toBeVisible()
+  const prompt = firstQuestion.getByRole('textbox', { name: 'Question/Prompt', exact: true })
+  await firstQuestion.getByRole('textbox', { name: 'Answer choices', exact: true }).focus()
+  await expect(firstQuestion.getByRole('textbox', { name: 'Answer choices' })).toHaveAttribute('placeholder', /Red\nBlue\nGreen/)
+  await prompt.fill('First verified question')
+  await expect(prompt).toHaveCSS('outline-offset', '-2px')
+  await expect(secondQuestion.getByRole('checkbox')).toBeDisabled()
+  await firstQuestion.getByRole('button', { name: 'Save correction', exact: true }).click()
+  await expect(issues.getByText('Source correction saved.')).toBeVisible()
+  await secondQuestion.getByRole('checkbox').check()
+  await secondQuestion.getByRole('button', { name: 'Save and resolve region' }).click()
+  await expect(firstPage).toHaveCount(0)
+  await issues.getByRole('button', { name: 'Back to draft' }).click()
+  await expect(publish).toBeDisabled()
+  await resolve.click()
+
+  await secondPage.getByRole('button', { name: 'Repair region' }).click()
+  await secondPage.getByRole('textbox', { name: 'Question/Prompt', exact: true }).fill('Missing question')
+  await secondPage.getByRole('checkbox').check()
+  await secondPage.getByRole('button', { name: 'Save and resolve region' }).click()
+  await expect(issues).toHaveCount(0)
+  await expect(resolve).toHaveCount(0)
+  await expect(publish).toBeEnabled()
+})
+
 test('uploads a PDF, displays backend progress and publishes corrected questions', async ({ page }) => {
   const api = await mockDashboardApi(page)
   await page.goto('/')

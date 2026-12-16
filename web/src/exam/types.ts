@@ -1,3 +1,4 @@
+export type QuestionBlock = { type: string; text?: string; sourceId?: string }
 export type Choice = { id: string; text: string; label?: string }
 export type Question = {
   id: string
@@ -8,6 +9,7 @@ export type Question = {
   choices?: Choice[]
   image?: string
   imageAlt?: string
+  blocks?: QuestionBlock[]
 }
 export type ExamSettings = {
   durationMinutes: number

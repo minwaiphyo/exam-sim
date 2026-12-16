@@ -483,6 +483,7 @@ function ExamPlayer({ session, questions, solutions, title, reference, preview =
         <QuestionRenderer
           key={`${attempt.id}-${question.id}`}
           question={question}
+          attemptId={attempt.id}
           solution={solutions[question.id]}
           response={response}
           review={review}

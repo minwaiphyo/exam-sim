@@ -4,12 +4,14 @@ import type { Question, Response } from '../exam/types'
 
 export function QuestionRenderer({
   question,
+  attemptId,
   solution,
   response,
   review,
   update,
 }: {
   question: Question
+  attemptId?: string
   solution?: Solution
   response: Response | undefined
   review: boolean
@@ -28,7 +30,16 @@ export function QuestionRenderer({
             alt={question.imageAlt}
           />
         )}
-        <h2 id="question-prompt">{question.prompt}</h2>
+        {question.blocks?.length && attemptId ? (
+          <div id="question-prompt">
+            {question.blocks.map((block, index) => block.type === 'text' ? (
+              <p key={index} style={{ whiteSpace: 'pre-wrap' }}>{block.text}</p>
+            ) : (
+              <img key={block.sourceId} className="question-image" loading="lazy"
+                src={'/api/attempts/' + attemptId + '/crops/' + block.sourceId} alt={'Source ' + block.type} />
+            ))}
+          </div>
+        ) : <h2 id="question-prompt">{question.prompt}</h2>}
       </div>
       {question.type === 'multiple_choice' ? (
         <fieldset className="answer-list" disabled={review}>

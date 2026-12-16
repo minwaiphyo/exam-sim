@@ -1,0 +1,5 @@
+services:
+  api:
+    environment:
+      EXAMSIM_PDF_EXTRACTOR: hybrid
+      EXAMSIM_IMPORT_WORKERS: "${EXAMSIM_IMPORT_WORKERS:-1}"

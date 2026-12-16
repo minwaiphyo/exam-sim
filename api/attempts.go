@@ -70,18 +70,19 @@ type playerSolution struct {
 	Explanation      string   `json:"explanation,omitempty"`
 }
 type playerQuestion struct {
-	ID       string          `json:"id"`
-	Position int32           `json:"position"`
-	Locked   bool            `json:"locked,omitempty"`
-	Type     string          `json:"type,omitempty"`
-	Prompt   string          `json:"prompt,omitempty"`
-	Topic    string          `json:"topic,omitempty"`
-	Context  string          `json:"context,omitempty"`
-	Image    string          `json:"image,omitempty"`
-	ImageAlt string          `json:"imageAlt,omitempty"`
-	Choices  []playerChoice  `json:"choices,omitempty"`
-	Answer   *playerAnswer   `json:"answer,omitempty"`
-	Solution *playerSolution `json:"solution,omitempty"`
+	ID       string               `json:"id"`
+	Position int32                `json:"position"`
+	Locked   bool                 `json:"locked,omitempty"`
+	Type     string               `json:"type,omitempty"`
+	Prompt   string               `json:"prompt,omitempty"`
+	Topic    string               `json:"topic,omitempty"`
+	Context  string               `json:"context,omitempty"`
+	Image    string               `json:"image,omitempty"`
+	ImageAlt string               `json:"imageAlt,omitempty"`
+	Blocks   []importContentBlock `json:"blocks,omitempty"`
+	Choices  []playerChoice       `json:"choices,omitempty"`
+	Answer   *playerAnswer        `json:"answer,omitempty"`
+	Solution *playerSolution      `json:"solution,omitempty"`
 }
 type playerState struct {
 	dashboardAttempt
@@ -529,13 +530,17 @@ func loadPlayerState(ctx context.Context, q *dbgen.Queries, item dbgen.Attempt, 
 		view.Locked = item.Status == "in_progress" && !state.Settings.BackwardNavigation && item.CurrentQuestionID != question.ID
 		if !view.Locked {
 			view.Type, view.Prompt = question.Type, question.Prompt
-			var media struct{ Topic, Context, Image, ImageAlt string }
+			var media struct {
+				Topic, Context, Image, ImageAlt string
+				Blocks                          []importContentBlock
+			}
 			if len(question.Content) > 0 {
 				if err = json.Unmarshal(question.Content, &media); err != nil {
 					return state, err
 				}
 			}
 			view.Topic, view.Context, view.Image, view.ImageAlt = media.Topic, media.Context, media.Image, media.ImageAlt
+			view.Blocks = media.Blocks
 			correct := make([]string, 0)
 			for _, choice := range byQuestion[question.ID] {
 				view.Choices = append(view.Choices, playerChoice{ID: choice.ID.String(), Label: choice.Label, Text: choice.Content})
