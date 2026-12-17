@@ -264,6 +264,10 @@ docker compose logs --tail=100 api db
 
 Related: [Project description](project-description.md) · [System design](system-design.md)
 
+## Hybrid PDF import
+
+Run `docker compose up -d --build api` to start the API with the CPU-only hybrid importer. See [PDF extraction benchmark](ocr-benchmark.md) for the review workflow and test results.
+
 ## Email verification
 
 Run `docker compose up -d api` from the repository root to start PostgreSQL, Mailpit, and the API with the new configuration. Open the app's signup screen and use a test email address. Open [the local Mailpit inbox](http://127.0.0.1:8025), copy the six-digit verification code, then verify and sign in. Mailpit keeps development messages local. Existing accounts can sign in with their original password to reach the verification screen and request a code.

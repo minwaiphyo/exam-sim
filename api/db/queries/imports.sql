@@ -68,10 +68,6 @@ UPDATE import_jobs SET status = 'failed', finished_at = clock_timestamp(),
 claim_token = NULL, lease_expires_at = NULL, error_code = 'conversion_failed', error_message = $3
 WHERE id = $1 AND claim_token = $2 AND status = 'processing';
 
--- name: CreateImportedQuestion :one
-INSERT INTO questions (exam_id, position, type, prompt, model_answer)
-VALUES ($1, $2, $3, $4, $5) RETURNING id;
-
 -- name: CreateImportedChoice :exec
 INSERT INTO question_choices (question_id, position, label, content, is_correct)
 VALUES ($1, $2, $3, $4, $5);

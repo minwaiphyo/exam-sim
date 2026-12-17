@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"io"
 	"log"
@@ -10,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -43,16 +45,31 @@ func (a localAuth) registerImportRoutes(mux *http.ServeMux, dir string) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	p := paperImports{a, dir}
+	p := paperImports{localAuth: a, dir: dir}
 	mux.HandleFunc("GET /api/imports", a.withDashboardAccount(p.list))
 	mux.HandleFunc("POST /api/imports", a.withDashboardAccount(p.upload))
 	mux.HandleFunc("GET /api/imports/{id}", a.withDashboardAccount(p.review))
+	mux.HandleFunc("GET /api/imports/{id}/issues", a.withDashboardAccount(p.reviewIssues))
+	mux.HandleFunc("POST /api/imports/{id}/issues/{issueId}/resolve", a.withDashboardAccount(p.resolveImportRegion))
+	mux.HandleFunc("GET /api/imports/{id}/crops/{sourceId}", a.withDashboardAccount(p.draftCrop))
+	mux.HandleFunc("GET /api/attempts/{id}/crops/{sourceId}", a.withDashboardAccount(p.attemptCrop))
 	mux.HandleFunc("PUT /api/imports/{id}/draft", a.withDashboardAccount(p.save))
 	mux.HandleFunc("POST /api/imports/{id}/retry", a.withDashboardAccount(p.retry))
+	mux.HandleFunc("POST /api/imports/{id}/cancel", a.withDashboardAccount(p.cancelImport))
 	mux.HandleFunc("POST /api/imports/{id}/publish", a.withDashboardAccount(p.publish))
 	mux.HandleFunc("GET /api/documents/{id}", a.withDashboardAccount(p.document))
 	mux.HandleFunc("DELETE /api/exams/{id}", a.withDashboardAccount(p.deleteExam))
-	go p.runWorker()
+	workers := 1
+	if value := os.Getenv("EXAMSIM_IMPORT_WORKERS"); value != "" {
+		count, err := strconv.Atoi(value)
+		if err != nil || count < 1 || count > 4 {
+			return errors.New("EXAMSIM_IMPORT_WORKERS must be between 1 and 4")
+		}
+		workers = count
+	}
+	for range workers {
+		go p.runWorker()
+	}
 	return nil
 }
 
@@ -298,11 +315,14 @@ type draftChoice struct {
 	Correct bool   `json:"correct"`
 }
 type draftQuestion struct {
-	ID          string        `json:"id"`
-	Type        string        `json:"type"`
-	Prompt      string        `json:"prompt"`
-	ModelAnswer string        `json:"modelAnswer"`
-	Choices     []draftChoice `json:"choices"`
+	ID          string               `json:"id"`
+	Type        string               `json:"type"`
+	Prompt      string               `json:"prompt"`
+	ModelAnswer string               `json:"modelAnswer"`
+	Choices     []draftChoice        `json:"choices"`
+	Blocks      []importContentBlock `json:"blocks,omitempty"`
+	Number      string               `json:"number,omitempty"`
+	SourcePages []int32              `json:"sourcePages,omitempty"`
 }
 
 func (p paperImports) review(w http.ResponseWriter, r *http.Request, owner pgtype.UUID) {
@@ -318,13 +338,27 @@ func (p paperImports) review(w http.ResponseWriter, r *http.Request, owner pgtyp
 		if err != nil {
 			return nil, err
 		}
+		sourcePages, err := q.ListDraftQuestionPages(ctx, exam.ID)
+		if err != nil {
+			return nil, err
+		}
+		pageByQuestion := make(map[pgtype.UUID][]int32, len(sourcePages))
+		for _, source := range sourcePages {
+			pageByQuestion[source.QuestionID] = source.Pages
+		}
 		grouped := make(map[pgtype.UUID][]draftChoice)
 		for _, choice := range options {
 			grouped[choice.QuestionID] = append(grouped[choice.QuestionID], draftChoice{choice.ID.String(), choice.Label, choice.Content, choice.IsCorrect.Bool})
 		}
 		result := make([]draftQuestion, 0, len(questions))
 		for _, question := range questions {
-			result = append(result, draftQuestion{question.ID.String(), question.Type, question.Prompt, question.ModelAnswer.String, grouped[question.ID]})
+			var content importQuestionContent
+			if len(question.Content) > 0 {
+				if err := json.Unmarshal(question.Content, &content); err != nil {
+					return nil, err
+				}
+			}
+			result = append(result, draftQuestion{ID: question.ID.String(), Type: question.Type, Prompt: question.Prompt, ModelAnswer: question.ModelAnswer.String, Choices: grouped[question.ID], Blocks: content.Blocks, Number: content.Number, SourcePages: pageByQuestion[question.ID]})
 		}
 		return result, nil
 	})
@@ -345,6 +379,20 @@ func (p paperImports) save(w http.ResponseWriter, r *http.Request, owner pgtype.
 				return nil, err
 			}
 			prompt := strings.TrimSpace(edit.Prompt)
+			if len(edit.Blocks) > 0 {
+				stored, err := q.GetDraftQuestionContent(ctx, dbgen.GetDraftQuestionContentParams{ExamID: exam.ID, ID: id})
+				if err != nil {
+					return nil, err
+				}
+				content, combined, err := editContentBlocks(stored, edit.Blocks)
+				if err != nil {
+					return nil, apiProblem{400, "invalid_content_blocks", err.Error()}
+				}
+				if err = q.SetHybridQuestionContent(ctx, dbgen.SetHybridQuestionContentParams{ID: id, Content: content}); err != nil {
+					return nil, err
+				}
+				prompt = combined
+			}
 			if prompt == "" {
 				return nil, apiProblem{400, "invalid_question", "Each question needs a prompt."}
 			}
@@ -382,7 +430,14 @@ func (p paperImports) publish(w http.ResponseWriter, r *http.Request, owner pgty
 		if job.Status != "succeeded" {
 			return nil, apiProblem{409, "draft_unavailable", "Wait for conversion to finish."}
 		}
-		_, err := q.PublishImportExam(ctx, dbgen.PublishImportExamParams{ID: exam.ID, OwnerID: owner})
+		blocked, err := q.HasUnresolvedImportRegions(ctx, job.ID)
+		if err != nil {
+			return nil, err
+		}
+		if blocked {
+			return nil, apiProblem{409, "unresolved_import_regions", "Resolve the flagged source regions before publishing this paper."}
+		}
+		_, err = q.PublishImportExam(ctx, dbgen.PublishImportExamParams{ID: exam.ID, OwnerID: owner})
 		return map[string]string{"id": exam.ID.String()}, err
 	})
 }
@@ -409,6 +464,7 @@ func (p paperImports) runWorker() {
 			continue
 		}
 		ctx, cancel = context.WithTimeout(context.Background(), 7*time.Minute)
+		go p.watchImportClaim(ctx, cancel, job)
 		err = p.convert(ctx, job)
 		cancel()
 		if err == nil || errors.Is(err, pgx.ErrNoRows) {

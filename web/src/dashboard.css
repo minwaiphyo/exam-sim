@@ -1266,7 +1266,20 @@
 
 .import-editor { max-height: 63vh; overflow: auto; display: grid; gap: 1rem; }
 .import-editor fieldset { display: grid; gap: .75rem; border: 1px solid #d5dbe4; border-radius: .5rem; }
-.import-editor label { display: grid; gap: .25rem; }
+.import-editor label { display: grid; gap: .4rem; }
 .import-editor textarea, .import-editor input:not([type=checkbox]) { width: 100%; font: inherit; padding: .4rem; }
+.import-editor textarea:focus-visible, .import-editor input:not([type=checkbox]):focus-visible {
+  outline: 2px solid #147fc0;
+  outline-offset: -2px;
+}
 .import-editor .import-choice { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .75rem; align-items: end; }
 .import-editor .import-correct { display: flex; align-items: center; gap: .25rem; padding-bottom: .45rem; }
+.import-review-footer { flex-wrap: wrap; }
+.import-resolve-button { margin-inline-end: auto; }
+.import-source-review { display: grid; gap: .5rem; }
+.import-review-region { display: grid; gap: .6rem; border: 1px solid #d5dbe4; border-radius: .5rem; padding: .65rem .8rem; }
+.import-review-region h3, .import-review-region p { margin: 0; }
+.import-region-questions { display: grid; gap: .75rem; }
+.import-review-region button { justify-self: start; }
+.import-editor .import-region-complete { display: flex; align-items: flex-start; gap: .5rem; }
+.import-region-actions { display: flex; flex-wrap: wrap; gap: .5rem; }

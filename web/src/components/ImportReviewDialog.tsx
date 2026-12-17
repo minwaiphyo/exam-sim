@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { importApi, type DraftQuestion } from '../library/importApi'
+import { importApi, type DraftQuestion, type ImportIssue, type RegionRepair } from '../library/importApi'
+import { ImportRegionReview } from './ImportRegionReview'
 import type { Paper } from '../library/types'
 import { Modal } from './Modal'
 
@@ -10,13 +11,21 @@ export function ImportReviewDialog({ paper, onClose, onPublished }: {
 }) {
   const [questions, setQuestions] = useState<DraftQuestion[]>([])
   const [busy, setBusy] = useState(false)
+  const [issues, setIssues] = useState<ImportIssue[]>([])
+  const [loading, setLoading] = useState(true)
+  const [showIssues, setShowIssues] = useState(false)
+  const blockingIssues = issues.filter((issue) => issue.severity === 'critical' && !issue.resolved)
+  const blocked = blockingIssues.length > 0
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   useEffect(() => {
     const controller = new AbortController()
-    importApi.draft(paper.id, controller.signal).then(setQuestions).catch((cause: unknown) => {
-      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'The draft could not be loaded.')
-    })
+    Promise.all([importApi.draft(paper.id, controller.signal), importApi.issues(paper.id, controller.signal)])
+      .then(([draft, review]) => { setQuestions(draft); setIssues(review) })
+      .catch((cause: unknown) => {
+        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'The draft could not be loaded.')
+      })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
   }, [paper.id])
 
@@ -40,24 +49,84 @@ export function ImportReviewDialog({ paper, onClose, onPublished }: {
     }
   }
 
+  const repair = async (issueId: string, correction: RegionRepair) => {
+    setBusy(true)
+    setError('')
+    setMessage('')
+    try {
+      if (questions.length) await importApi.save(paper.id, questions)
+      await importApi.resolveRegion(paper.id, issueId, correction)
+      const [draft, review] = await Promise.all([
+        importApi.draft(paper.id), importApi.issues(paper.id),
+      ])
+      setQuestions(draft)
+      setIssues(review)
+      if (!review.some((issue) => issue.severity === 'critical' && !issue.resolved)) {
+        setShowIssues(false)
+      }
+      setMessage('Source correction saved.')
+      return true
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'The correction could not be saved.')
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (showIssues && blocked) {
+    const backToDraft = () => {
+      if (!busy) {
+        setShowIssues(false)
+        setError('')
+      }
+    }
+    return (
+      <Modal key="issues" title="Resolve issues" wide onClose={backToDraft}>
+        <div className="modal-body import-editor">
+          <p>Resolve these source regions before publishing your paper.</p>
+          <ImportRegionReview issues={blockingIssues} questions={questions} busy={busy} onRepair={repair} />
+          {error && <p className="upload-error" role="alert">{error}</p>}
+          {message && <p role="status">{message}</p>}
+        </div>
+        <footer className="modal-footer">
+          <button className="button secondary" type="button" disabled={busy} onClick={backToDraft}>Back to draft</button>
+        </footer>
+      </Modal>
+    )
+  }
+
   return (
-    <Modal title="Review conversion" wide onClose={() => { if (!busy) onClose() }}>
-      <form onSubmit={(event) => { event.preventDefault(); void save(true) }}>
+    <Modal key="draft" title="Review conversion" wide onClose={() => { if (!busy) onClose() }}>
+      <form onSubmit={(event) => { event.preventDefault(); if (!loading && !busy && !blocked && questions.length) void save(true) }}>
         <div className="modal-body import-editor">
           <div>
             <h3>{paper.title}</h3>
             {paper.sourceUrl && <a href={paper.sourceUrl} target="_blank" rel="noreferrer">Open original PDF</a>}
           </div>
-          {!questions.length && !error && <p role="status">Loading extracted questions…</p>}
+          {loading && !error && <p role="status">Loading extracted questions…</p>}
           {questions.map((question, index) => (
             <fieldset key={question.id} disabled={busy}>
-              <legend>Question {index + 1}</legend>
-              <label>Prompt
+              <legend>Question {question.number ?? index + 1}</legend>
+              {question.blocks?.length ? question.blocks.map((block, blockIndex) => block.type === 'text' ? (
+                <label key={blockIndex}>Prompt text
+                  <textarea required rows={3} value={block.text ?? ''} onChange={(event) => {
+                    const text = event.target.value
+                    edit(question.id, (current) => ({
+                      ...current,
+                      blocks: current.blocks?.map((item, i) => i === blockIndex ? { ...item, text } : item),
+                    }))
+                  }} />
+                </label>
+              ) : (
+                <img key={block.sourceId} className="question-image" loading="lazy"
+                  src={'/api/imports/' + paper.id + '/crops/' + block.sourceId} alt={'Source ' + block.type} />
+              )) : <label>Prompt
                 <textarea required rows={3} value={question.prompt} onChange={(event) => {
                   const prompt = event.target.value
                   edit(question.id, (current) => ({ ...current, prompt }))
                 }} />
-              </label>
+              </label>}
               {question.choices?.map((choice) => (
                 <div key={choice.id} className="import-choice">
                   <label>Option {choice.label}
@@ -94,9 +163,10 @@ export function ImportReviewDialog({ paper, onClose, onPublished }: {
           {error && <p className="upload-error" role="alert">{error}</p>}
           {message && <p role="status">{message}</p>}
         </div>
-        <footer className="modal-footer">
+        <footer className="modal-footer import-review-footer">
+          {blocked && <button className="button secondary import-resolve-button" type="button" disabled={busy} onClick={() => { setMessage(''); setError(''); setShowIssues(true) }}>Resolve issues</button>}
           <button className="button secondary" type="button" disabled={busy || !questions.length} onClick={() => void save(false)}>Save draft</button>
-          <button className="button primary" type="submit" disabled={busy || !questions.length}>Publish for practice</button>
+          <button className="button primary" type="submit" disabled={loading || busy || blocked || !questions.length}>Publish for practice</button>
         </footer>
       </form>
     </Modal>

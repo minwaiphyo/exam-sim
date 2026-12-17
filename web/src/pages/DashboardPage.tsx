@@ -285,12 +285,12 @@ export function DashboardPage({ email }: { email: string }) {
   const settings = active?.settings ?? detail?.settings
   const progress = localPaper?.progress ?? 0
 
-  const retryConversion = async (id: string) => {
+  const changeConversion = async (id: string, action: 'retry' | 'cancel') => {
     try {
-      const updated = await importApi.retry(id)
+      const updated = await importApi[action](id)
       setLocalPapers((current) => current.map((paper) => paper.id === id ? updated : paper))
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Conversion could not be restarted.')
+      setError(cause instanceof Error ? cause.message : 'Conversion status could not be changed.')
     }
   }
 
@@ -779,6 +779,9 @@ export function DashboardPage({ email }: { email: string }) {
                     <p className="conversion-small-note">
                       You can select another paper while conversion runs.
                     </p>
+                    <button type="button" className="button secondary" onClick={() => void changeConversion(localPaper.id, 'cancel')}>
+                      Cancel conversion
+                    </button>
                   </>
                 )}
                 {status === 'needs_review' && (
@@ -814,7 +817,7 @@ export function DashboardPage({ email }: { email: string }) {
                     </p>
                     <button
                       className="button primary"
-                      onClick={() => void retryConversion(localPaper.id)}
+                      onClick={() => void changeConversion(localPaper.id, 'retry')}
                     >
                       <Icon name="reset" size={16} />
                       Retry conversion

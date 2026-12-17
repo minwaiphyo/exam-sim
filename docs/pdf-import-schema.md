@@ -20,4 +20,4 @@ A failed import keeps its document rows and job history. Retrying creates a new 
 
 ## Local conversion
 
-Rebuild the API image once with `docker compose up -d --build api` to install Poppler and Tesseract. Each PDF can be up to 20 MB and 80 pages. Poppler extracts embedded text first. Pages without text are rendered and read with English OCR. Conversion recognizes numbered question lines and lettered choices. A simple numbered answer key can supply correct choices and model responses. Unnumbered pages become short-answer drafts. The editor supports corrections to extracted fields. Diagrams, complex layouts, and question splitting may require a better source PDF.
+Rebuild the API image once with `docker compose up -d --build api` to install Poppler and Tesseract. Each PDF can be up to 20 MB and 80 pages. The hybrid importer uses Poppler for embedded text and runs Tesseract on suspicious or image-only pages. It extracts numbered questions and lettered choices, and keeps ruled tables as source images. Numbered answer keys and simple choice grids can supply answers. Unresolved regions, including image-only pages, require review before publication.

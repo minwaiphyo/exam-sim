@@ -2,6 +2,12 @@
 
 Add an entry when a branch is ready for review. Record the contributor, the branch or PR, what changed, and what a teammate should verify.
 
+## Hybrid PDF import experiment
+
+- Replaced the original question-paper converter with a Poppler and Tesseract importer with source geometry, spelling reconciliation and ruled-table crops.
+- Added source-region review, an explicit publication block while critical regions remain open, and cancellation with retry.
+- Added a reproducible [PDF extraction benchmark](ocr-benchmark.md) and importer tests. Private source PDFs and transcripts stay in ignored local storage.
+
 ## PDF upload and OCR
 
 Min Wai Phyo · `feat/pdf-import-ocr`

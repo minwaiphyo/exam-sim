@@ -33,7 +33,7 @@ WITH next_job AS (
 )
 UPDATE import_jobs j SET status = 'processing', started_at = clock_timestamp(),
 claim_token = gen_random_uuid(), lease_expires_at = clock_timestamp() + interval '8 minutes'
-FROM next_job WHERE j.id = next_job.id RETURNING j.id, j.exam_id, j.question_document_id, j.answer_key_document_id, j.run_number, j.status, j.pages_processed, j.pages_total, j.created_at, j.started_at, j.finished_at, j.error_code, j.error_message, j.retry_of_job_id, j.claim_token, j.lease_expires_at
+FROM next_job WHERE j.id = next_job.id RETURNING j.id, j.exam_id, j.question_document_id, j.answer_key_document_id, j.run_number, j.status, j.pages_processed, j.pages_total, j.created_at, j.started_at, j.finished_at, j.error_code, j.error_message, j.retry_of_job_id, j.claim_token, j.lease_expires_at, j.extraction_version, j.extraction_config
 `
 
 func (q *Queries) ClaimImportJob(ctx context.Context) (ImportJob, error) {
@@ -56,6 +56,8 @@ func (q *Queries) ClaimImportJob(ctx context.Context) (ImportJob, error) {
 		&i.RetryOfJobID,
 		&i.ClaimToken,
 		&i.LeaseExpiresAt,
+		&i.ExtractionVersion,
+		&i.ExtractionConfig,
 	)
 	return i, err
 }
@@ -170,32 +172,6 @@ func (q *Queries) CreateImportedChoice(ctx context.Context, arg CreateImportedCh
 	return err
 }
 
-const createImportedQuestion = `-- name: CreateImportedQuestion :one
-INSERT INTO questions (exam_id, position, type, prompt, model_answer)
-VALUES ($1, $2, $3, $4, $5) RETURNING id
-`
-
-type CreateImportedQuestionParams struct {
-	ExamID      pgtype.UUID
-	Position    int32
-	Type        string
-	Prompt      string
-	ModelAnswer pgtype.Text
-}
-
-func (q *Queries) CreateImportedQuestion(ctx context.Context, arg CreateImportedQuestionParams) (pgtype.UUID, error) {
-	row := q.db.QueryRow(ctx, createImportedQuestion,
-		arg.ExamID,
-		arg.Position,
-		arg.Type,
-		arg.Prompt,
-		arg.ModelAnswer,
-	)
-	var id pgtype.UUID
-	err := row.Scan(&id)
-	return id, err
-}
-
 const createImportedSource = `-- name: CreateImportedSource :exec
 INSERT INTO question_sources (exam_id, question_id, document_role, document_id, kind, page_number)
 VALUES ($1, $2, 'question_paper', $3, 'prompt', $4)
@@ -301,7 +277,7 @@ func (q *Queries) GetVisibleDocument(ctx context.Context, arg GetVisibleDocument
 }
 
 const latestImportJob = `-- name: LatestImportJob :one
-SELECT id, exam_id, question_document_id, answer_key_document_id, run_number, status, pages_processed, pages_total, created_at, started_at, finished_at, error_code, error_message, retry_of_job_id, claim_token, lease_expires_at FROM import_jobs WHERE exam_id = $1 ORDER BY run_number DESC LIMIT 1
+SELECT id, exam_id, question_document_id, answer_key_document_id, run_number, status, pages_processed, pages_total, created_at, started_at, finished_at, error_code, error_message, retry_of_job_id, claim_token, lease_expires_at, extraction_version, extraction_config FROM import_jobs WHERE exam_id = $1 ORDER BY run_number DESC LIMIT 1
 `
 
 func (q *Queries) LatestImportJob(ctx context.Context, examID pgtype.UUID) (ImportJob, error) {
@@ -324,6 +300,8 @@ func (q *Queries) LatestImportJob(ctx context.Context, examID pgtype.UUID) (Impo
 		&i.RetryOfJobID,
 		&i.ClaimToken,
 		&i.LeaseExpiresAt,
+		&i.ExtractionVersion,
+		&i.ExtractionConfig,
 	)
 	return i, err
 }
@@ -367,7 +345,7 @@ func (q *Queries) ListImportExams(ctx context.Context, ownerID pgtype.UUID) ([]E
 }
 
 const lockClaimedImportJob = `-- name: LockClaimedImportJob :one
-SELECT id, exam_id, question_document_id, answer_key_document_id, run_number, status, pages_processed, pages_total, created_at, started_at, finished_at, error_code, error_message, retry_of_job_id, claim_token, lease_expires_at FROM import_jobs WHERE id = $1 AND claim_token = $2 AND status = 'processing'
+SELECT id, exam_id, question_document_id, answer_key_document_id, run_number, status, pages_processed, pages_total, created_at, started_at, finished_at, error_code, error_message, retry_of_job_id, claim_token, lease_expires_at, extraction_version, extraction_config FROM import_jobs WHERE id = $1 AND claim_token = $2 AND status = 'processing'
 AND lease_expires_at > clock_timestamp() FOR UPDATE
 `
 
@@ -396,6 +374,8 @@ func (q *Queries) LockClaimedImportJob(ctx context.Context, arg LockClaimedImpor
 		&i.RetryOfJobID,
 		&i.ClaimToken,
 		&i.LeaseExpiresAt,
+		&i.ExtractionVersion,
+		&i.ExtractionConfig,
 	)
 	return i, err
 }
@@ -447,7 +427,7 @@ func (q *Queries) PublishImportExam(ctx context.Context, arg PublishImportExamPa
 
 const queueImportJob = `-- name: QueueImportJob :one
 INSERT INTO import_jobs (exam_id, question_document_id, answer_key_document_id, run_number, pages_total, retry_of_job_id)
-VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, exam_id, question_document_id, answer_key_document_id, run_number, status, pages_processed, pages_total, created_at, started_at, finished_at, error_code, error_message, retry_of_job_id, claim_token, lease_expires_at
+VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, exam_id, question_document_id, answer_key_document_id, run_number, status, pages_processed, pages_total, created_at, started_at, finished_at, error_code, error_message, retry_of_job_id, claim_token, lease_expires_at, extraction_version, extraction_config
 `
 
 type QueueImportJobParams struct {
@@ -486,6 +466,8 @@ func (q *Queries) QueueImportJob(ctx context.Context, arg QueueImportJobParams) 
 		&i.RetryOfJobID,
 		&i.ClaimToken,
 		&i.LeaseExpiresAt,
+		&i.ExtractionVersion,
+		&i.ExtractionConfig,
 	)
 	return i, err
 }

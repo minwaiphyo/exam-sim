@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test'
 import { defaultSettings, exam, questions, solutions } from '../src/exam/fixtures'
 import type { PlayerQuestion, PlayerState } from '../src/exam/attemptApi'
 import type { ExamDetail, ExamListItem } from '../src/library/dashboardApi'
+import type { DraftQuestion } from '../src/library/importApi'
 
 export const demoSummary: ExamListItem = {
   id: exam.backendId, title: exam.title, course: 'CS101', isDemo: true,
@@ -26,12 +27,12 @@ const upload = {
 }
 const draft = [{ id: 'draft-q1', type: 'short_answer', prompt: 'Original extracted prompt', modelAnswer: '', choices: null }]
 
-export async function mockDashboardApi(page: Page) {
+export async function mockDashboardApi(page: Page, initialDraft: DraftQuestion[] = draft) {
   let settings = { ...defaultSettings }
   const attempts: PlayerState[] = []
   let imported: (typeof upload & { error?: string }) | null = null
   let published = false
-  let edited = draft
+  let edited = initialDraft
   const summary = (attempt: PlayerState) => ({
     id: attempt.id, startedAt: attempt.startedAt, submittedAt: attempt.submittedAt,
     deadlineAt: attempt.deadlineAt, status: attempt.status,
@@ -112,6 +113,7 @@ export async function mockDashboardApi(page: Page) {
     imported = upload
     return route.fulfill({ status: 201, json: imported })
   })
+  await page.route(`**/api/imports/${uploadId}/issues`, (route) => route.fulfill({ json: [] }))
   await page.route(`**/api/imports/${uploadId}/retry`, (route) => {
     imported = upload
     return route.fulfill({ json: imported })
