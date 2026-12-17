@@ -1,5 +1,18 @@
 # ExamSim System Design
 
+## Current implementation
+
+Open [the editable draw.io diagram](system-architecture.drawio) from your device in draw.io. The two tabs show the local runtime and PDF import flow. Hybrid OCR is shown from [PR #18](https://github.com/minwaiphyo/exam-sim/pull/18), and [PR #17](https://github.com/minwaiphyo/exam-sim/pull/17) is marked as pending.
+
+To register the optional draw.io MCP tool server in your local Codex CLI, run:
+
+```powershell
+codex mcp add drawio -- npx -y @drawio/mcp
+```
+
+## Proposed architecture
+
+
 This diagram shows the proposed application architecture. Solid arrows show the flows for exam simulation (`v0.1.0`). Dashed arrows show the additions for course-grounded review (`v0.2.0`).
 
 ```mermaid
