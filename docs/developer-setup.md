@@ -274,6 +274,22 @@ On the sign-in screen, select **Forgot password?** and enter your account email.
 
 The Go worker sends reset emails from a PostgreSQL queue and retries temporary delivery failures. Local reset links use the default frontend origin at `http://127.0.0.1:5173`.
 
+### Auth rate limits
+
+The Go API uses atomic PostgreSQL counters shared across API processes. Each window starts with its first request. The following limits apply to the auth routes:
+
+| Action | Limit |
+| --- | --- |
+| Password checks across sign-in, verify email, and resend | 5 failed checks per email per 15 minutes and 120 requests per IP per 5 minutes. A correct password or a successful password reset clears the account counter. |
+| Sign up | 30 requests per IP per 15 minutes |
+| Resend verification email | 5 resends per email per hour, with the existing one-minute cooldown and five guesses per code |
+| Request password recovery | 60 requests per IP per 15 minutes and 8 requests per email per hour, with the existing one-minute cooldown. The per-email cap keeps the generic confirmation and suppresses additional mail. |
+| Submit a password reset link | 60 requests per IP per 15 minutes |
+
+Visible throttling returns `429 Too Many Requests` with `Retry-After`. Counter keys use an HMAC of the normalized email or client IP, with IPv6 grouped by /64. The API prunes expired counters and logs aggregate throttle counts by policy.
+
+By default the API uses the connection's remote address. If you deploy directly behind a reverse proxy, set `EXAMSIM_TRUSTED_AUTH_PROXIES` to that proxy's specific address or CIDR. Restrict direct access to the API and configure the proxy to sanitize inbound forwarding headers and append the actual connecting address to `X-Forwarded-For`. List each trusted proxy hop if there is more than one. In the local Vite setup, leave this setting empty and expect proxied requests to share the proxy's address.
+
 ### Production email with Resend
 
 When a production host is ready, verify a sending domain in Resend and set these variables in the API runtime environment. [Resend domain setup](https://resend.com/docs/dashboard/domains/introduction) · [Resend SMTP settings](https://resend.com/docs/send-with-smtp)

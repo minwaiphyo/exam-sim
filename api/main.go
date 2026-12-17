@@ -37,9 +37,17 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
-		auth := localAuth{db: db, secureCookies: secureCookies, publicOrigin: publicOrigin, verification: verification}
+		proxies, err := parseTrustedAuthProxies(os.Getenv("EXAMSIM_TRUSTED_AUTH_PROXIES"))
+		if err != nil {
+			log.Fatal(err)
+		}
+		auth := localAuth{
+			db: db, secureCookies: secureCookies, publicOrigin: publicOrigin, verification: verification,
+			trustedAuthProxies: proxies, rateMetrics: &authRateMetrics{throttled: make(map[string]int)},
+		}
 		auth.registerRoutes(mux)
 		go auth.runPasswordResetWorker(context.Background())
+		go auth.runAuthRateMaintenance(context.Background())
 		auth.registerDashboardRoutes(mux)
 		auth.registerAttemptRoutes(mux)
 		if dir := os.Getenv("EXAMSIM_PDF_DIR"); dir != "" {

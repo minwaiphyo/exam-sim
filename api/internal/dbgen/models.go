@@ -36,6 +36,13 @@ type AttemptAnswer struct {
 	SavedAt           pgtype.Timestamptz
 }
 
+type AuthRateLimit struct {
+	Scope      string
+	SubjectKey []byte
+	Used       int32
+	ExpiresAt  pgtype.Timestamptz
+}
+
 type Document struct {
 	ID               pgtype.UUID
 	OwnerID          pgtype.UUID

@@ -59,15 +59,21 @@ func (q *Queries) ConsumePasswordReset(ctx context.Context, arg ConsumePasswordR
 }
 
 const findUsablePasswordReset = `-- name: FindUsablePasswordReset :one
-SELECT account_id FROM password_reset_requests
-WHERE token_digest = $1 AND expires_at > clock_timestamp()
+SELECT reset.account_id, account.email FROM password_reset_requests AS reset
+JOIN local_accounts AS account ON account.id = reset.account_id
+WHERE reset.token_digest = $1 AND reset.expires_at > clock_timestamp()
 `
 
-func (q *Queries) FindUsablePasswordReset(ctx context.Context, tokenDigest []byte) (pgtype.UUID, error) {
+type FindUsablePasswordResetRow struct {
+	AccountID pgtype.UUID
+	Email     string
+}
+
+func (q *Queries) FindUsablePasswordReset(ctx context.Context, tokenDigest []byte) (FindUsablePasswordResetRow, error) {
 	row := q.db.QueryRow(ctx, findUsablePasswordReset, tokenDigest)
-	var account_id pgtype.UUID
-	err := row.Scan(&account_id)
-	return account_id, err
+	var i FindUsablePasswordResetRow
+	err := row.Scan(&i.AccountID, &i.Email)
+	return i, err
 }
 
 const finishPasswordResetDelivery = `-- name: FinishPasswordResetDelivery :exec

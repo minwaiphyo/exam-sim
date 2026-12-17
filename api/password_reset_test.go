@@ -79,6 +79,12 @@ func TestPasswordResetLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for range passwordChecksByEmail.maxRequests {
+		if _, retry, err := a.takeAuthRateLimit(ctx, q, passwordChecksByEmail, email); err != nil || retry != 0 {
+			t.Fatalf("could not fill password check quota: retry=%d, err=%v", retry, err)
+		}
+	}
+	post("login", before, http.StatusTooManyRequests)
 	post("reset-password", string(body), http.StatusNoContent)
 	post("reset-password", string(body), http.StatusBadRequest)
 	post("login", before, http.StatusUnauthorized)

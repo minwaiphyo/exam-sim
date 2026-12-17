@@ -34,8 +34,9 @@ UPDATE password_reset_requests SET delivery_nonce = NULL, next_delivery_at = NUL
 WHERE account_id = $1 AND delivery_nonce = $2;
 
 -- name: FindUsablePasswordReset :one
-SELECT account_id FROM password_reset_requests
-WHERE token_digest = $1 AND expires_at > clock_timestamp();
+SELECT reset.account_id, account.email FROM password_reset_requests AS reset
+JOIN local_accounts AS account ON account.id = reset.account_id
+WHERE reset.token_digest = $1 AND reset.expires_at > clock_timestamp();
 
 -- name: ConsumePasswordReset :execrows
 DELETE FROM password_reset_requests
