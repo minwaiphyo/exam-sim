@@ -22,6 +22,10 @@ type importContentBlock struct {
 	Type     string `json:"type"`
 	Text     string `json:"text,omitempty"`
 	SourceID string `json:"sourceId,omitempty"`
+	// Width and Height give a crop's printed size in PDF points, so the
+	// page can lay it out before the image loads.
+	Width  float64 `json:"width,omitempty"`
+	Height float64 `json:"height,omitempty"`
 }
 
 type importQuestionContent struct {
@@ -30,6 +34,15 @@ type importQuestionContent struct {
 	Topic     string               `json:"topic,omitempty"`
 	Selection string               `json:"selection,omitempty"`
 	Blocks    []importContentBlock `json:"blocks"`
+	// Choices holds pictures printed as answer options, by option label.
+	Choices map[string]importChoiceContent `json:"choices,omitempty"`
+}
+
+type importChoiceContent struct {
+	Blocks []importContentBlock `json:"blocks"`
+	// PictureOnly marks an option printed only as a picture; its stored
+	// text is a placeholder.
+	PictureOnly bool `json:"pictureOnly,omitempty"`
 }
 
 type sourceGeometry struct {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 
@@ -133,21 +134,48 @@ func saveStructuredQuestion(ctx context.Context, q *dbgen.Queries, job dbgen.Imp
 	if question.MultiSelect {
 		content.Selection = "multiple"
 	}
+	crop := func(b structure.Block) (importContentBlock, error) {
+		page := converted.Pages[b.Page-1]
+		box, err := json.Marshal(sourceGeometry{Width: page.Width, Height: page.Height, Box: page.Visuals[b.Region].Box})
+		if err != nil {
+			return importContentBlock{}, err
+		}
+		sourceID, err := q.AddCropQuestionSource(ctx, dbgen.AddCropQuestionSourceParams{ExamID: job.ExamID, QuestionID: id, DocumentID: doc.ID, PageNumber: int32(b.Page), BoundingBox: box})
+		area := page.Visuals[b.Region].Box
+		return importContentBlock{Type: b.Kind, SourceID: sourceID.String(), Width: math.Round((area.Right-area.Left)*10) / 10, Height: math.Round((area.Bottom-area.Top)*10) / 10}, err
+	}
 	for _, b := range question.Blocks {
 		if b.Kind == "text" {
 			content.Blocks = append(content.Blocks, importContentBlock{Type: "text", Text: b.Text})
 			continue
 		}
-		page := converted.Pages[b.Page-1]
-		box, err := json.Marshal(sourceGeometry{Width: page.Width, Height: page.Height, Box: page.Visuals[b.Region].Box})
+		block, err := crop(b)
 		if err != nil {
 			return err
 		}
-		sourceID, err := q.AddCropQuestionSource(ctx, dbgen.AddCropQuestionSourceParams{ExamID: job.ExamID, QuestionID: id, DocumentID: doc.ID, PageNumber: int32(b.Page), BoundingBox: box})
-		if err != nil {
-			return err
+		content.Blocks = append(content.Blocks, block)
+	}
+	choices := normalisedChoices(question.Choices)
+	for i, choice := range choices {
+		if len(choice.Blocks) == 0 {
+			continue
 		}
-		content.Blocks = append(content.Blocks, importContentBlock{Type: b.Kind, SourceID: sourceID.String()})
+		picture := importChoiceContent{PictureOnly: strings.TrimSpace(question.Choices[i].Text) == ""}
+		for _, b := range choice.Blocks {
+			if b.Kind == "text" {
+				picture.Blocks = append(picture.Blocks, importContentBlock{Type: "text", Text: b.Text})
+				continue
+			}
+			block, err := crop(b)
+			if err != nil {
+				return err
+			}
+			picture.Blocks = append(picture.Blocks, block)
+		}
+		if content.Choices == nil {
+			content.Choices = map[string]importChoiceContent{}
+		}
+		content.Choices[choice.Label] = picture
 	}
 	serialized, err := json.Marshal(content)
 	if err != nil {
@@ -176,7 +204,6 @@ func saveStructuredQuestion(ctx context.Context, q *dbgen.Queries, job dbgen.Imp
 		Explanation: pgtype.Text{String: explanation, Valid: explanation != ""}, Marks: pgtype.Text{String: question.Marks, Valid: question.Marks != ""}}); err != nil {
 		return err
 	}
-	choices := normalisedChoices(question.Choices)
 	known := slices.ContainsFunc(choices, func(c structure.Choice) bool { return c.Correct != nil })
 	if !known && keyAnswer != "" {
 		label := strings.ToUpper(strings.Trim(keyAnswer, "(). "))

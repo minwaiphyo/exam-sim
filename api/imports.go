@@ -318,10 +318,11 @@ func (p paperImports) retry(w http.ResponseWriter, r *http.Request, owner pgtype
 }
 
 type draftChoice struct {
-	ID      string `json:"id"`
-	Label   string `json:"label"`
-	Text    string `json:"text"`
-	Correct bool   `json:"correct"`
+	ID      string               `json:"id"`
+	Label   string               `json:"label"`
+	Text    string               `json:"text"`
+	Correct bool                 `json:"correct"`
+	Blocks  []importContentBlock `json:"blocks,omitempty"`
 }
 type draftQuestion struct {
 	ID          string               `json:"id"`
@@ -357,7 +358,7 @@ func (p paperImports) review(w http.ResponseWriter, r *http.Request, owner pgtyp
 		}
 		grouped := make(map[pgtype.UUID][]draftChoice)
 		for _, choice := range options {
-			grouped[choice.QuestionID] = append(grouped[choice.QuestionID], draftChoice{choice.ID.String(), choice.Label, choice.Content, choice.IsCorrect.Bool})
+			grouped[choice.QuestionID] = append(grouped[choice.QuestionID], draftChoice{ID: choice.ID.String(), Label: choice.Label, Text: choice.Content, Correct: choice.IsCorrect.Bool})
 		}
 		result := make([]draftQuestion, 0, len(questions))
 		for _, question := range questions {
@@ -367,7 +368,11 @@ func (p paperImports) review(w http.ResponseWriter, r *http.Request, owner pgtyp
 					return nil, err
 				}
 			}
-			result = append(result, draftQuestion{ID: question.ID.String(), Type: question.Type, Prompt: question.Prompt, ModelAnswer: question.ModelAnswer.String, Choices: grouped[question.ID], Blocks: content.Blocks, Number: content.Number, SourcePages: pageByQuestion[question.ID]})
+			choices := grouped[question.ID]
+			for i := range choices {
+				choices[i].Blocks = content.Choices[choices[i].Label].Blocks
+			}
+			result = append(result, draftQuestion{ID: question.ID.String(), Type: question.Type, Prompt: question.Prompt, ModelAnswer: question.ModelAnswer.String, Choices: choices, Blocks: content.Blocks, Number: content.Number, SourcePages: pageByQuestion[question.ID]})
 		}
 		return result, nil
 	})

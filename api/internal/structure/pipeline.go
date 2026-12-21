@@ -26,12 +26,17 @@ type Block struct {
 	Text   string // source text; for math crops, the text behind the picture
 	Page   int
 	Region int
+	top    float64
 }
 
 type Choice struct {
 	Label   string
 	Text    string
 	Correct *bool
+	// Blocks holds the option's picture when it has one. When the picture
+	// is printed between the option's lines, Blocks also holds the text
+	// around it, in printed order.
+	Blocks []Block
 }
 
 type Question struct {
@@ -107,8 +112,15 @@ func (p Pipeline) Run(ctx context.Context, pdfPath string, doc *extraction.Docum
 	if err != nil {
 		return Result{}, err
 	}
+	embedded, err := extraction.EmbeddedImages(ctx, p.Runner, pdfPath, doc.Pages)
+	if err != nil && p.Log != nil {
+		// Drawings are still found from the page images.
+		p.Log("embedded image positions unavailable: %v", err)
+	}
 	for i := range doc.Pages {
-		doc.Pages[i].Visuals = append(doc.Pages[i].Visuals, extraction.DetectFigures(images[i], doc.Pages[i])...)
+		page := &doc.Pages[i]
+		page.Visuals = append(page.Visuals, embedded[page.Number]...)
+		page.Visuals = append(page.Visuals, extraction.DetectFigures(images[i], *page)...)
 	}
 	var chunks [][]int
 	for start := 1; start <= len(doc.Pages); start += p.PagesPerCall {
@@ -429,6 +441,9 @@ func checkChunk(doc *extraction.Document, pages []int, out rawStructure) []strin
 		checkBlocks(q.Explanation, where+" explanation")
 		for _, c := range q.Choices {
 			checkRange(c.From, c.To, where+" choice "+c.Label)
+			if c.Region != "" {
+				checkRegion(c.Region, where+" choice "+c.Label)
+			}
 		}
 		if len(q.Stem) == 0 && len(q.Choices) == 0 && !q.ContinuesPrevious {
 			problems = append(problems, where+" has no stem")
@@ -494,6 +509,26 @@ func (a *assembler) lineText(r lineRef) string {
 func (a *assembler) blocks(raw []rawBlock) ([]Block, int, int) {
 	var out []Block
 	first, last := 0, 0
+	// Regions listed with the text: a run of lines is split where one of
+	// them is printed, so the picture keeps its place in the reading order.
+	pictures := map[int][]float64{}
+	for _, b := range raw {
+		if page, index, ok := parseRegion(b.Region); ok && b.Kind == "region" {
+			pictures[page] = append(pictures[page], a.doc.Pages[page-1].Visuals[index].Box.Top)
+		}
+	}
+	splitAt := func(prev, next lineRef) bool {
+		if prev.page != next.page {
+			return false
+		}
+		lines := a.doc.Pages[prev.page-1].Lines
+		for _, top := range pictures[prev.page] {
+			if top > lines[prev.line-1].Box.Top && top < lines[next.line-1].Box.Top {
+				return true
+			}
+		}
+		return false
+	}
 	seenPage := func(n int) {
 		if first == 0 || n < first {
 			first = n
@@ -505,7 +540,7 @@ func (a *assembler) blocks(raw []rawBlock) ([]Block, int, int) {
 		case "region":
 			page, index, _ := parseRegion(b.Region)
 			a.markRegion(page, index)
-			out = append(out, Block{Kind: a.doc.Pages[page-1].Visuals[index].Kind, Page: page, Region: index})
+			out = append(out, Block{Kind: a.doc.Pages[page-1].Visuals[index].Kind, Page: page, Region: index, top: a.doc.Pages[page-1].Visuals[index].Box.Top})
 			seenPage(page)
 		case "text":
 			refs, _ := expand(a.doc, b.From, b.To)
@@ -516,10 +551,15 @@ func (a *assembler) blocks(raw []rawBlock) ([]Block, int, int) {
 					kept = append(kept, r)
 				}
 			}
-			if len(kept) == 0 {
-				continue
+			for len(kept) > 0 {
+				end := 1
+				for end < len(kept) && !splitAt(kept[end-1], kept[end]) {
+					end++
+				}
+				part := kept[:end]
+				kept = kept[end:]
+				out = append(out, Block{Kind: "text", Text: a.paragraphs(part), Page: part[0].page, Region: -1, top: a.doc.Pages[part[0].page-1].Lines[part[0].line-1].Box.Top})
 			}
-			out = append(out, Block{Kind: "text", Text: a.paragraphs(kept), Page: refs[0].page, Region: -1})
 			seenPage(refs[0].page)
 			seenPage(refs[len(refs)-1].page)
 		case "lines_as_image":
@@ -556,11 +596,20 @@ func (a *assembler) blocks(raw []rawBlock) ([]Block, int, int) {
 				}
 				box = extraction.ClearOfText(box, others)
 				page.Visuals = append(page.Visuals, extraction.Visual{Kind: "math", Box: box})
-				out = append(out, Block{Kind: "math", Text: strings.Join(text, "\n"), Page: page.Number, Region: len(page.Visuals) - 1})
+				out = append(out, Block{Kind: "math", Text: strings.Join(text, "\n"), Page: page.Number, Region: len(page.Visuals) - 1, top: box.Top})
 				seenPage(page.Number)
 				start = end + 1
 			}
 		}
+	}
+	if len(pictures) > 0 {
+		// Text and pictures on one page follow their printed order.
+		sort.SliceStable(out, func(x, y int) bool {
+			if out[x].Page != out[y].Page {
+				return out[x].Page < out[y].Page
+			}
+			return out[x].top < out[y].top
+		})
 	}
 	return out, first, last
 }
@@ -580,13 +629,33 @@ func (a *assembler) paragraphs(refs []lineRef) string {
 			continue
 		}
 		prev := refs[i-1]
-		if a.wrapped(prev, r) && !listStart.MatchString(text) && !strings.HasSuffix(a.lineText(prev), ":") {
+		if gap, ok := a.sameRow(prev, r); ok {
+			// Pieces of one printed line, such as text split around
+			// underlined blanks: "[ 1 , 2 , 3 ]".
+			if gap >= 0.6 {
+				out.WriteString(" ")
+			}
+			out.WriteString(text)
+		} else if a.wrapped(prev, r) && !listStart.MatchString(text) && !strings.HasSuffix(a.lineText(prev), ":") {
 			out.WriteString(" " + text)
 		} else {
 			out.WriteString("\n" + text)
 		}
 	}
 	return out.String()
+}
+
+// sameRow reports whether next is printed on the same row as prev, to its
+// right, and the horizontal gap between them.
+func (a *assembler) sameRow(prev, next lineRef) (float64, bool) {
+	if prev.page != next.page {
+		return 0, false
+	}
+	lines := a.doc.Pages[prev.page-1].Lines
+	p, n := lines[prev.line-1].Box, lines[next.line-1].Box
+	shared := min(p.Bottom, n.Bottom) - max(p.Top, n.Top)
+	gap := n.Left - p.Right
+	return gap, shared > min(p.Bottom-p.Top, n.Bottom-n.Top)*0.5 && gap > -1 && gap < 40
 }
 
 // wrapped reports whether next continues prev on the following line: prev
@@ -738,6 +807,31 @@ func (a *assembler) add(out rawStructure, firstPage int) {
 				joined = joined[len(m[0]):]
 			}
 			choice.Text = strings.TrimSpace(joined)
+			if page, index, ok := parseRegion(c.Region); ok {
+				a.markRegion(page, index)
+				picture := Block{Kind: a.doc.Pages[page-1].Visuals[index].Kind, Page: page, Region: index}
+				choice.Blocks = []Block{picture}
+				top := a.doc.Pages[page-1].Visuals[index].Box.Top
+				for i := 1; i < len(refs); i++ {
+					prev, next := refs[i-1], refs[i]
+					lines := a.doc.Pages[page-1].Lines
+					if prev.page == page && next.page == page && lines[prev.line-1].Box.Top < top && top < lines[next.line-1].Box.Top {
+						var before, after []string
+						for _, r := range refs[:i] {
+							before = append(before, a.lineText(r))
+						}
+						for _, r := range refs[i:] {
+							after = append(after, a.lineText(r))
+						}
+						head := strings.Join(before, " ")
+						if m := choicePrefix.FindStringSubmatch(head); m != nil {
+							head = head[len(m[0]):]
+						}
+						choice.Blocks = []Block{{Kind: "text", Text: strings.TrimSpace(head), Region: -1}, picture, {Kind: "text", Text: strings.Join(after, " "), Region: -1}}
+						break
+					}
+				}
+			}
 			if ticked {
 				yes := true
 				choice.Correct = &yes
@@ -1281,6 +1375,9 @@ func (a *assembler) finish() {
 			if text == "" {
 				continue
 			}
+			if box := page.Lines[i].Box; pageNumber.MatchString(text) && (box.Bottom < page.Height*0.1 || box.Top > page.Height*0.9) {
+				continue
+			}
 			if m := numberLabel.FindStringSubmatch(text); m != nil && numbers[m[1]] {
 				continue
 			}
@@ -1315,6 +1412,7 @@ func (a *assembler) finish() {
 var refersToFigure = regexp.MustCompile(`(?i)\b(?:this|that|the (?:above|same|previous|given)|above)\s+(?:\w+\s+)?(?:tree|table|figure|diagram|graph|grid|circuit|chart|map|image|network|plot)\b`)
 
 // numberLabel reads the number from a "Question #: 12" style label.
+var pageNumber = regexp.MustCompile(`^(?i:(?:page\s*)?\d{1,3}(?:\s*(?:of|/)\s*\d{1,3})?|-\s*\d{1,3}\s*-)$`)
 var numberLabel = regexp.MustCompile(`^(?i:question\s*#?\s*:?\s*|q\s*)(\d{1,3})\s*$`)
 
 // labelLine matches bookkeeping lines whose content is captured elsewhere.

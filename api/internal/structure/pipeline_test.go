@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -386,5 +387,73 @@ func TestParagraphsJoinWrappedLines(t *testing.T) {
 	want := "Some of these lights are on. You may:\n1.Move left.\n2.Stay in the room and wait.\nA new paragraph."
 	if got := a.paragraphs(refs); got != want {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestParagraphsJoinPiecesOfOneRow(t *testing.T) {
+	at := func(left, right float64, words ...string) extraction.Line {
+		l := line(100, words...)
+		l.Box = extraction.Box{Left: left, Top: 100, Right: right, Bottom: 112}
+		return l
+	}
+	doc := &extraction.Document{Pages: []extraction.Page{page(1,
+		at(50, 300, "into", "the", "blanks:", "["),
+		at(310, 316, "1"),
+		at(316, 318, ","),
+		at(328, 334, "2"),
+		at(334, 340, "]"),
+	)}}
+	a := newAssembler(doc)
+	got := a.paragraphs([]lineRef{{1, 1}, {1, 2}, {1, 3}, {1, 4}, {1, 5}})
+	if got != "into the blanks: [ 1, 2]" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+// The model lists two text lines and then two pictures, but each picture is
+// printed after one of the lines.
+func TestStemKeepsPicturesInPrintedOrder(t *testing.T) {
+	doc := &extraction.Document{Pages: []extraction.Page{page(1,
+		line(10, "Given", "the", "point"),
+		line(100, "and", "the", "boundary"),
+		line(200, "What", "is", "the", "distance?"),
+	)}}
+	doc.Pages[0].Visuals = []extraction.Visual{
+		{Kind: "figure", Box: extraction.Box{Left: 50, Top: 30, Right: 200, Bottom: 80}},
+		{Kind: "figure", Box: extraction.Box{Left: 50, Top: 120, Right: 200, Bottom: 180}},
+	}
+	a := newAssembler(doc)
+	blocks, _, _ := a.blocks([]rawBlock{
+		{Kind: "text", From: "1:1", To: "1:3"},
+		{Kind: "region", Region: "1:R1"},
+		{Kind: "region", Region: "1:R2"},
+	})
+	var order []string
+	for _, b := range blocks {
+		if b.Kind == "text" {
+			order = append(order, b.Text)
+		} else {
+			order = append(order, fmt.Sprintf("R%d", b.Region+1))
+		}
+	}
+	if got := strings.Join(order, " | "); got != "Given the point | R1 | and the boundary | R2 | What is the distance?" {
+		t.Fatalf("order: %s", got)
+	}
+}
+
+func TestChoicePictureKeepsItsPlaceInTheText(t *testing.T) {
+	doc := &extraction.Document{Pages: []extraction.Page{page(1,
+		line(10, "Which", "is", "true?"),
+		line(40, "C.", "The", "SVM", "allows", "for", "the"),
+		line(80, "parameters", "to", "be", "combined."),
+	)}}
+	doc.Pages[0].Visuals = []extraction.Visual{{Kind: "figure", Box: extraction.Box{Left: 60, Top: 55, Right: 70, Bottom: 70}}}
+	a := newAssembler(doc)
+	a.add(rawStructure{Questions: []rawQuestion{{Number: "7", Stem: []rawBlock{{Kind: "text", From: "1:1", To: "1:1"}},
+		Choices: []rawChoice{{Label: "C", From: "1:2", To: "1:3", Region: "1:R1", Correct: "unknown"}}}}}, 1)
+	c := a.questions[0].Choices[0]
+	if c.Text != "The SVM allows for the parameters to be combined." || len(c.Blocks) != 3 ||
+		c.Blocks[0].Text != "The SVM allows for the" || c.Blocks[1].Kind != "figure" || c.Blocks[2].Text != "parameters to be combined." {
+		t.Fatalf("choice: %+v", c)
 	}
 }

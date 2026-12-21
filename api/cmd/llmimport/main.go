@@ -141,11 +141,16 @@ func writeFigures(ctx context.Context, pdf string, doc extraction.Document, dir 
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
+	embedded, err := extraction.EmbeddedImages(ctx, nil, pdf, doc.Pages)
+	if err != nil {
+		fmt.Println("embedded image positions unavailable:", err)
+	}
 	for i, page := range doc.Pages {
 		img, err := extraction.RenderPage(ctx, nil, pdf, page.Number, 1200)
 		if err != nil {
 			return err
 		}
+		page.Visuals = append(page.Visuals, embedded[page.Number]...)
 		page.Visuals = append(page.Visuals, extraction.DetectFigures(img, page)...)
 		jpg, err := extraction.AnnotatedJPEG(img, page, page.Visuals)
 		if err != nil {

@@ -41,15 +41,16 @@ func TestStructuredImportSavesQuestionsAnswersAndCrops(t *testing.T) {
 		t.Fatal(err)
 	}
 	figure := extraction.Visual{Kind: "figure", Box: extraction.Box{Left: 10, Top: 20, Right: 300, Bottom: 200}}
+	formula := extraction.Visual{Kind: "figure", Box: extraction.Box{Left: 60, Top: 300, Right: 200, Bottom: 330}}
 	converted := extraction.Document{Version: "hybrid-v1", Pages: []extraction.Page{
-		{Number: 1, Width: 600, Height: 800, Visuals: []extraction.Visual{figure}},
+		{Number: 1, Width: 600, Height: 800, Visuals: []extraction.Visual{figure, formula}},
 		{Number: 2, Width: 600, Height: 800},
 	}}
 	yes, no := true, false
 	result := structure.Result{Model: "fake", Questions: []structure.Question{
 		{Number: "1", Topic: "Search", MultiSelect: true, FirstPage: 1, LastPage: 2, Marks: "2.0",
 			Blocks:      []structure.Block{{Kind: "text", Text: "Which algorithms are complete?", Region: -1}, {Kind: "figure", Page: 1, Region: 0}},
-			Choices:     []structure.Choice{{Label: "A", Text: "BFS", Correct: &yes}, {Label: "B", Text: "DFS", Correct: &no}, {Label: "C", Text: "IDS", Correct: &yes}},
+			Choices:     []structure.Choice{{Label: "A", Text: "BFS", Correct: &yes}, {Label: "B", Text: "DFS", Correct: &no}, {Label: "C", Text: "IDS", Correct: &yes}, {Label: "D", Correct: &no, Blocks: []structure.Block{{Kind: "figure", Page: 1, Region: 1}}}},
 			Explanation: "DFS can loop forever."},
 		{Number: "2", FirstPage: 2, LastPage: 2, Marks: "0.5", ModelAnswer: "0.88",
 			Blocks: []structure.Block{{Kind: "text", Text: "What is the entropy? ____", Region: -1}}},
@@ -102,6 +103,9 @@ func TestStructuredImportSavesQuestionsAnswersAndCrops(t *testing.T) {
 	}
 	if len(draft) != 2 || draft[0].Type != "multiple_choice" || len(draft[0].Blocks) != 2 || draft[0].Blocks[1].Type != "figure" || draft[0].Blocks[1].SourceID == "" {
 		t.Fatalf("draft: %+v", draft)
+	}
+	if d := draft[0].Choices[3]; d.Label != "D" || len(d.Blocks) != 1 || d.Blocks[0].SourceID == "" || d.Text != "Option D" {
+		t.Fatalf("picture option: %+v", d)
 	}
 	if len(draft[0].SourcePages) != 2 || draft[1].Type != "short_answer" {
 		t.Fatalf("draft pages/types: %+v", draft)

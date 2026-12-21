@@ -1,8 +1,30 @@
 import { Icon } from './Icon'
 import { RichText } from './RichText'
-import { SourceCrop } from './SourceCrop'
+import { SourceCrop, isSymbol } from './SourceCrop'
 import type { Solution } from '../exam/attemptApi'
-import type { Question, Response } from '../exam/types'
+import type { Question, QuestionBlock, Response } from '../exam/types'
+
+// paragraphs groups a question's blocks for display: a small pasted symbol
+// joins the text around it in one paragraph, and other pictures stand alone.
+function paragraphs(blocks: QuestionBlock[]) {
+  const groups: QuestionBlock[][] = []
+  let joinNext = false
+  for (const block of blocks) {
+    const current = groups[groups.length - 1]
+    if (isSymbol(block)) {
+      if (current && current.every((item) => item.type === 'text' || isSymbol(item))) current.push(block)
+      else groups.push([block])
+      joinNext = true
+    } else if (block.type === 'text' && joinNext && current) {
+      current.push(block)
+      joinNext = false
+    } else {
+      groups.push([block])
+      joinNext = false
+    }
+  }
+  return groups
+}
 
 export function QuestionRenderer({
   question,
@@ -34,11 +56,18 @@ export function QuestionRenderer({
         )}
         {question.blocks?.length && attemptId ? (
           <div id="question-prompt">
-            {question.blocks.map((block, index) => block.type === 'text' ? (
-              <p key={index} style={{ whiteSpace: 'pre-wrap' }}><RichText text={block.text ?? ''} /></p>
+            {paragraphs(question.blocks).map((group, index) => group.length === 1 && group[0].type !== 'text' && !isSymbol(group[0]) ? (
+              <SourceCrop key={index} block={group[0]}
+                src={'/api/attempts/' + attemptId + '/crops/' + group[0].sourceId} />
             ) : (
-              <SourceCrop key={block.sourceId} type={block.type}
-                src={'/api/attempts/' + attemptId + '/crops/' + block.sourceId} />
+              <p key={index} style={{ whiteSpace: 'pre-wrap' }}>
+                {group.map((block, i) => block.type === 'text' ? (
+                  <span key={i}>{i > 0 ? ' ' : ''}<RichText text={block.text ?? ''} />{i < group.length - 1 ? ' ' : ''}</span>
+                ) : (
+                  <SourceCrop key={i} block={block} layout="symbol"
+                    src={'/api/attempts/' + attemptId + '/crops/' + block.sourceId} />
+                ))}
+              </p>
             ))}
           </div>
         ) : <h2 id="question-prompt"><RichText text={question.prompt} /></h2>}
@@ -75,7 +104,25 @@ export function QuestionRenderer({
                   <span className="choice-letter">
                     {(choice.label ?? choice.id.toUpperCase())}
                   </span>
-                  <span className="choice-text"><RichText text={choice.text} /></span>
+                  <span className="choice-text">
+                    {attemptId && choice.blocks?.some((block) => block.type === 'text') ? (
+                      // The option's picture sits between its words, as printed.
+                      choice.blocks.map((block, i) => block.type === 'text' ? (
+                        <span key={i}>{i > 0 ? ' ' : ''}<RichText text={block.text ?? ''} />{i < choice.blocks!.length - 1 ? ' ' : ''}</span>
+                      ) : (
+                        <SourceCrop key={i} block={block} layout={isSymbol(block) ? 'symbol' : 'inline'}
+                          src={'/api/attempts/' + attemptId + '/crops/' + block.sourceId} />
+                      ))
+                    ) : (
+                      <>
+                        {!choice.pictureOnly && <RichText text={choice.text} />}
+                        {attemptId && choice.blocks?.map((block) => (
+                          <SourceCrop key={block.sourceId} block={block} layout={isSymbol(block) ? 'symbol' : 'inline'}
+                            src={'/api/attempts/' + attemptId + '/crops/' + block.sourceId} />
+                        ))}
+                      </>
+                    )}
+                  </span>
                   {selected && (
                     <span className="selected-check">
                       <Icon name="check" size={19} />

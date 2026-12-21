@@ -120,7 +120,7 @@ export function ImportReviewDialog({ paper, onClose, onPublished }: {
                   }} />
                 </label>
               ) : (
-                <SourceCrop key={block.sourceId} type={block.type}
+                <SourceCrop key={block.sourceId} block={block}
                   src={'/api/imports/' + paper.id + '/crops/' + block.sourceId} />
               )) : <label>Prompt
                 <textarea required rows={3} value={question.prompt} onChange={(event) => {
@@ -138,6 +138,10 @@ export function ImportReviewDialog({ paper, onClose, onPublished }: {
                       }))
                     }} />
                   </label>
+                  {choice.blocks?.filter((block) => block.type !== 'text').map((block) => (
+                    <SourceCrop key={block.sourceId} block={block} layout="inline"
+                      src={'/api/imports/' + paper.id + '/crops/' + block.sourceId} />
+                  ))}
                   <label className="import-correct">
                     <input type="checkbox" checked={choice.correct} onChange={(event) => {
                       const correct = event.target.checked

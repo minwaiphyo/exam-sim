@@ -52,9 +52,11 @@ func examTime(value time.Time) pgtype.Timestamptz {
 }
 
 type playerChoice struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-	Text  string `json:"text"`
+	ID          string               `json:"id"`
+	Label       string               `json:"label"`
+	Text        string               `json:"text"`
+	Blocks      []importContentBlock `json:"blocks,omitempty"`
+	PictureOnly bool                 `json:"pictureOnly,omitempty"`
 }
 type playerAnswer struct {
 	Value            string     `json:"value"`
@@ -533,6 +535,7 @@ func loadPlayerState(ctx context.Context, q *dbgen.Queries, item dbgen.Attempt, 
 			var media struct {
 				Topic, Context, Image, ImageAlt string
 				Blocks                          []importContentBlock
+				Choices                         map[string]importChoiceContent
 			}
 			if len(question.Content) > 0 {
 				if err = json.Unmarshal(question.Content, &media); err != nil {
@@ -543,7 +546,8 @@ func loadPlayerState(ctx context.Context, q *dbgen.Queries, item dbgen.Attempt, 
 			view.Blocks = media.Blocks
 			correct := make([]string, 0)
 			for _, choice := range byQuestion[question.ID] {
-				view.Choices = append(view.Choices, playerChoice{ID: choice.ID.String(), Label: choice.Label, Text: choice.Content})
+				picture := media.Choices[choice.Label]
+				view.Choices = append(view.Choices, playerChoice{ID: choice.ID.String(), Label: choice.Label, Text: choice.Content, Blocks: picture.Blocks, PictureOnly: picture.PictureOnly})
 				if choice.IsCorrect.Valid && choice.IsCorrect.Bool {
 					correct = append(correct, choice.ID.String())
 				}

@@ -3,12 +3,15 @@ package extraction
 import (
 	"bytes"
 	"context"
+	"encoding/xml"
 	"image"
 	"image/color"
 	"image/draw"
 	"image/jpeg"
 	"math"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -24,6 +27,105 @@ func RenderPage(ctx context.Context, runner Runner, path string, page, pixels in
 	}
 	defer os.RemoveAll(dir)
 	return render(ctx, runner, path, tempImage(dir, page), page, pixels)
+}
+
+// EmbeddedImages lists the pictures embedded in each page, such as formulas,
+// plots or photos pasted into the paper, as figure regions in PDF points.
+// Their positions come from the PDF itself, so even a small formula that
+// sits close to others gets its own region. Whole-page images (scans) and
+// specks are left out.
+func EmbeddedImages(ctx context.Context, runner Runner, path string, pages []Page) (map[int][]Visual, error) {
+	if runner == nil {
+		runner = Commands{}
+	}
+	dir, err := os.MkdirTemp("", "examsim-images-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	// pdftohtml writes the image files next to its input, so give it a link
+	// inside a temporary folder rather than the stored upload.
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	input := filepath.Join(dir, "paper.pdf")
+	if err := os.Symlink(absolute, input); err != nil {
+		return nil, err
+	}
+	raw, err := runner.Run(ctx, "pdftohtml", "-xml", "-stdout", "-q", input)
+	if err != nil {
+		return nil, err
+	}
+	size := map[int]Page{}
+	for _, p := range pages {
+		size[p.Number] = p
+	}
+	out := map[int][]Visual{}
+	decoder := xml.NewDecoder(bytes.NewReader(raw))
+	decoder.Strict = false
+	var number int
+	var scaleX, scaleY float64
+	attr := func(e xml.StartElement, name string) float64 {
+		for _, a := range e.Attr {
+			if a.Name.Local == name {
+				v, _ := strconv.ParseFloat(a.Value, 64)
+				return v
+			}
+		}
+		return 0
+	}
+	for {
+		token, err := decoder.Token()
+		if err != nil {
+			break
+		}
+		e, ok := token.(xml.StartElement)
+		if !ok {
+			continue
+		}
+		switch e.Name.Local {
+		case "page":
+			number = int(attr(e, "number"))
+			scaleX, scaleY = 0, 0
+			if p, ok := size[number]; ok && attr(e, "width") > 0 && attr(e, "height") > 0 {
+				scaleX, scaleY = p.Width/attr(e, "width"), p.Height/attr(e, "height")
+			}
+		case "image":
+			if scaleX == 0 {
+				continue
+			}
+			p := size[number]
+			box := Box{
+				Left: max(0, attr(e, "left")*scaleX), Top: max(0, attr(e, "top")*scaleY),
+				Right: min(p.Width, (attr(e, "left")+attr(e, "width"))*scaleX), Bottom: min(p.Height, (attr(e, "top")+attr(e, "height"))*scaleY),
+			}
+			w, h := box.Right-box.Left, box.Bottom-box.Top
+			if w < 8 || h < 8 || w*h > p.Width*p.Height*.85 || coveredByVisual(box, p.Visuals) {
+				continue
+			}
+			out[number] = append(out[number], Visual{Kind: "figure", Box: box})
+		}
+	}
+	for n, visuals := range out {
+		out[n] = mergeTouching(visuals)
+	}
+	return out, nil
+}
+
+// mergeTouching joins images that touch or overlap, as when one picture is
+// stored in strips.
+func mergeTouching(visuals []Visual) []Visual {
+	boxes := make([]Box, len(visuals))
+	for i, v := range visuals {
+		boxes[i] = v.Box
+	}
+	boxes = mergeNearby(boxes, 1)
+	out := make([]Visual, len(boxes))
+	for i, b := range boxes {
+		out[i] = Visual{Kind: "figure", Box: b}
+	}
+	return out
 }
 
 // Text returns a line's words joined by single spaces. A small word printed
@@ -127,6 +229,17 @@ func DetectFigures(img image.Image, page Page) []Visual {
 			}
 		}
 	}
+	// Pictures already found, such as embedded images and ruled tables, are
+	// not reported again.
+	for _, v := range page.Visuals {
+		left, top := int(v.Box.Left*sx/cell), int(v.Box.Top*sy/cell)
+		right, bottom := int(v.Box.Right*sx/cell), int(v.Box.Bottom*sy/cell)
+		for gy := max(top, 0); gy <= min(bottom, gh-1); gy++ {
+			for gx := max(left, 0); gx <= min(right, gw-1); gx++ {
+				ink[gy*gw+gx] = false
+			}
+		}
+	}
 	// Join strokes that belong to one drawing before grouping.
 	const reach = 3
 	joined := make([]bool, len(ink))
@@ -207,11 +320,14 @@ func ClearOfText(box Box, lines []Line) Box {
 		if overlap(l.Left, l.Right, box.Left, box.Right) <= 0 || overlap(l.Top, l.Bottom, box.Top, box.Bottom) <= 0 {
 			continue
 		}
-		middle := (l.Top + l.Bottom) / 2
+		middle, height := (l.Top+l.Bottom)/2, l.Bottom-l.Top
+		// Only a thin overlap is trimmed. A drawing that reaches well into
+		// the line, such as a table header set against the sentence above,
+		// keeps its edge.
 		switch {
-		case middle < box.Top:
+		case middle < box.Top && l.Bottom-box.Top <= height*0.4:
 			box.Top = min(l.Bottom+gap, box.Bottom)
-		case middle > box.Bottom:
+		case middle > box.Bottom && box.Bottom-l.Top <= height*0.4:
 			box.Bottom = max(l.Top-gap, box.Top)
 		}
 	}

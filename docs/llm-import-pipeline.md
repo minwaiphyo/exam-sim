@@ -21,10 +21,12 @@ The app reads the exact words from the PDF itself. A language model then works o
 
 3. PICTURE EACH PAGE AND FIND VISUALS  (free, on our server)
    Each page is rendered as an image about 1200 px tall.
-   Two detectors mark visual regions:
+   Three detectors mark visual regions:
+     - pictures embedded in the PDF (pasted formulas, plots, photos),
+       at the exact position the PDF records (Poppler's pdftohtml)
      - ruled tables (grids of lines)
      - anything else that is ink but not text: circuits, graphs,
-       trees, chemical structures, photos, screenshots of tables
+       trees, chemical structures, drawn diagrams
    Each region gets an ID such as 12:R1 (page 12, region 1).
    A region's edges are pulled back from any text line outside it, so
    a crop never shows the bottom of the sentence above it.
@@ -49,6 +51,10 @@ The app reads the exact words from the PDF itself. A language model then works o
    to the old rule-based parser.
 
 6. BUILD THE QUESTIONS  (free, in code)
+   - Text and pictures keep their printed order, even when the model
+     lists a picture after the text around it.
+   - An answer option can be a picture, or have one between its words,
+     such as a formula pasted as an image.
    - Text comes from the PDF lines the model pointed at. Lines the PDF
      wrapped only because the page ran out of width are joined into
      paragraphs; list items and short lines keep their own line.
@@ -81,7 +87,9 @@ The app reads the exact words from the PDF itself. A language model then works o
    Crops are served at 3 pixels per PDF point and shown at their
    printed size next to the text (taking 11pt as the paper's body
    text), so they grow with the student's text size setting.
-   Diagrams and tables are centred; formulas sit with the text.
+   Diagrams and tables are centred; formulas sit with the text, and a
+   small pasted symbol (such as ŷ) sits inside its sentence.
+   Picture backgrounds blend with the colour behind them.
 ```
 
 ## Why the model points instead of typing
@@ -168,7 +176,8 @@ docker compose run --rm --no-deps -e EXAMSIM_LLM_API_KEY \
 - **Explanations:** the review screen shows explanations as text only. A worked-solution figure is noted but not shown.
 - **Questions longer than one batch plus one page:** the marks line can fall outside every batch. The code reads it from the page when exactly one "Item Weight" or "Marks" line sits between the question and the next one.
 - **Sub- and superscripts glued into one word:** when the PDF stores a subscript inside a word, as in "RMD" for MD with a subscript R, the text cannot show it. The model usually shows such formulas as a picture.
-- **Edited text:** the review screen shows the x_{a} notation as typed; students see it formatted.
+- **Edited text:** the review screen shows the x_{a} notation as typed; students see it formatted. Editing the text of an option that has a picture between its words does not change what students see.
+- **Several blanks in one question:** a question such as "fill in [ 1 , 2 , 3 ]" is stored as one short answer with one answer box.
 - **Provider limits:** if the key is rejected or the plan's usage limit is reached, the import stops calling the model and uses the rule-based parser.
 - **Privacy:** page images and text are sent to the model provider. Set `EXAMSIM_LLM_ZDR=true` to limit where they go.
-- **Testing so far:** one paper, from one course. Scanned papers, two-column layouts, other languages and other faculties still need test papers.
+- **Testing so far:** two papers, from one course (the CS2109S midterm with solutions and the final without). Scanned papers, two-column layouts, other languages and other faculties still need test papers.

@@ -19,7 +19,7 @@ Report every question in reading order:
   - kind "lines_as_image": a line range shown as a picture of the original because its meaning depends on layout the text lost: stacked fractions, matrices, sums or integrals with limits above and below, chemical structures, code with indentation, music or other notation. The listing already writes subscripts as x_{a} and superscripts as x^{2}, and students see them formatted, so keep lines whose only notation is subscripts, superscripts or symbols as "text";
   - kind "region": a region id ("3:R1") for a table, drawing, diagram, graph or picture the question needs.
   For each block fill "from"/"to" for text kinds or "region" for regions, leaving the other fields "".
-- choices: for multiple-choice questions, each option with its printed label ("A", "B" ...) and its line range including the label. "correct" is "yes" or "no" when the paper marks the answer (tick, highlight, "Answer: B"), otherwise "unknown".
+- choices: for multiple-choice questions, each option with its printed label ("A", "B" ...) and its line range including the label. "correct" is "yes" or "no" when the paper marks the answer (tick, highlight, "Answer: B"), otherwise "unknown". When an option is shown as a picture or includes one (a formula, symbol, graph or drawing next to, under or inside its text), put that region id in "region"; otherwise "". An option that is only a picture has just its label line as its lines.
 - multi_select: true when the student may pick several options ("select all that apply") or several are marked correct.
 - inline_answer: when a solution paper writes the answer to a non-choice question inside a stem line (for example "rounded to 2 decimal places? 0.88"), copy exactly the answer characters ("0.88"); otherwise "". It will be blanked out for students.
 - answer: blocks containing a worked or model answer on separate lines, if the paper has one.
@@ -29,7 +29,7 @@ Report every question in reading order:
 - continues_previous: true only for an item at the very start of these pages that continues a question begun on an earlier page you were not shown; leave its number "" and put the continuing lines in its stem, choices, answer or explanation.
 - concerns: a short note if you are unsure about anything in the question, otherwise "".
 
-Put in "ignored" every line that is not question content: page headers and footers, page numbers, separators, instructions to candidates, labels such as "Question #: 4", "Notes:" or "Item Weight: 2.0" once their information is captured, section or group title lines once captured in topic, bullet symbols on their own line, and leftover blank answer prompts. Put regions that are decoration (logos, borders) in "ignored_regions".
+Put in "ignored" every line that is not question content: page headers and footers, page numbers, separators, instructions to candidates, labels such as "Question #: 4", "Notes:" or "Item Weight: 2.0" once their information is captured, section or group title lines once captured in topic, bullet symbols on their own line, and leftover blank answer prompts. Put regions that are decoration (logos, borders) or only empty lines or boxes for students to write answers on in "ignored_regions".
 
 Every line of your batch should end up in exactly one place: a stem, choice, answer, explanation, context, ignored or earlier. Submit the result by calling ` + toolName + ` once.`
 
@@ -81,11 +81,12 @@ func structureTool() Tool {
 				"items": map[string]any{
 					"type":                 "object",
 					"additionalProperties": false,
-					"required":             []string{"label", "from", "to", "correct"},
+					"required":             []string{"label", "from", "to", "region", "correct"},
 					"properties": map[string]any{
 						"label":   str,
 						"from":    str,
 						"to":      str,
+						"region":  str,
 						"correct": map[string]any{"type": "string", "enum": []string{"yes", "no", "unknown"}},
 					},
 				},
@@ -137,6 +138,7 @@ type rawChoice struct {
 	Label   string `json:"label"`
 	From    string `json:"from"`
 	To      string `json:"to"`
+	Region  string `json:"region"`
 	Correct string `json:"correct"`
 }
 
