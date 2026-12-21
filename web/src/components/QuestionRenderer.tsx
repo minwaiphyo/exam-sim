@@ -1,4 +1,6 @@
 import { Icon } from './Icon'
+import { RichText } from './RichText'
+import { SourceCrop } from './SourceCrop'
 import type { Solution } from '../exam/attemptApi'
 import type { Question, Response } from '../exam/types'
 
@@ -22,7 +24,7 @@ export function QuestionRenderer({
   return (
     <>
       <div className="question-copy">
-        {question.context && <p>{question.context}</p>}
+        {question.context && <p><RichText text={question.context} /></p>}
         {question.image && (
           <img
             className="question-image"
@@ -33,13 +35,13 @@ export function QuestionRenderer({
         {question.blocks?.length && attemptId ? (
           <div id="question-prompt">
             {question.blocks.map((block, index) => block.type === 'text' ? (
-              <p key={index} style={{ whiteSpace: 'pre-wrap' }}>{block.text}</p>
+              <p key={index} style={{ whiteSpace: 'pre-wrap' }}><RichText text={block.text ?? ''} /></p>
             ) : (
-              <img key={block.sourceId} className="question-image" loading="lazy"
-                src={'/api/attempts/' + attemptId + '/crops/' + block.sourceId} alt={'Source ' + block.type} />
+              <SourceCrop key={block.sourceId} type={block.type}
+                src={'/api/attempts/' + attemptId + '/crops/' + block.sourceId} />
             ))}
           </div>
-        ) : <h2 id="question-prompt">{question.prompt}</h2>}
+        ) : <h2 id="question-prompt"><RichText text={question.prompt} /></h2>}
       </div>
       {question.type === 'multiple_choice' ? (
         <fieldset className="answer-list" disabled={review}>
@@ -73,7 +75,7 @@ export function QuestionRenderer({
                   <span className="choice-letter">
                     {(choice.label ?? choice.id.toUpperCase())}
                   </span>
-                  <span className="choice-text">{choice.text}</span>
+                  <span className="choice-text"><RichText text={choice.text} /></span>
                   {selected && (
                     <span className="selected-check">
                       <Icon name="check" size={19} />
@@ -145,8 +147,8 @@ export function QuestionRenderer({
               ? `CORRECT ANSWER: ${correctOptions.map((choice) => choice.label ?? choice.id.toUpperCase()).join(', ')}`
               : solution?.modelAnswer || solution?.explanation ? 'SAMPLE RESPONSE' : 'ANSWER KEY UNAVAILABLE'}
           </div>
-          {solution?.modelAnswer && <p>{solution.modelAnswer}</p>}
-          {solution?.explanation && <p>{solution.explanation}</p>}
+          {solution?.modelAnswer && <p><RichText text={solution.modelAnswer} /></p>}
+          {solution?.explanation && <p style={{ whiteSpace: 'pre-wrap' }}><RichText text={solution.explanation} /></p>}
         </section>
       )}
     </>

@@ -15,6 +15,8 @@ The app reads the exact words from the PDF itself. A language model then works o
 
 2. READ THE TEXT  (Poppler, free, on our server)
    Every line of text and where it sits on the page.
+   A small word printed against the one before it, set lower or
+   higher, is written as a subscript x_{a} or superscript x^{2}.
    Pages with no text (scans) go through Tesseract OCR.
 
 3. PICTURE EACH PAGE AND FIND VISUALS  (free, on our server)
@@ -24,6 +26,8 @@ The app reads the exact words from the PDF itself. A language model then works o
      - anything else that is ink but not text: circuits, graphs,
        trees, chemical structures, photos, screenshots of tables
    Each region gets an ID such as 12:R1 (page 12, region 1).
+   A region's edges are pulled back from any text line outside it, so
+   a crop never shows the bottom of the sentence above it.
 
 4. ASK THE MODEL FOR THE STRUCTURE  (paid, about 5-6 cents per 40 pages)
    Pages go to the model in batches of 6. For each page it gets:
@@ -45,13 +49,16 @@ The app reads the exact words from the PDF itself. A language model then works o
    to the old rule-based parser.
 
 6. BUILD THE QUESTIONS  (free, in code)
-   - Text comes from the PDF lines the model pointed at.
+   - Text comes from the PDF lines the model pointed at. Lines the PDF
+     wrapped only because the page ran out of width are joined into
+     paragraphs; list items and short lines keep their own line.
    - A tick mark (✓) on an option is read directly from the text, so the
      correct answer does not depend on the model.
    - Written answers inside a question line are blanked to "____" and
      stored as the model answer.
-   - Lines whose meaning depends on layout (equations, sub- and
-     superscripts, code) are shown as a picture of the original lines.
+   - Lines whose meaning depends on layout (stacked fractions, sums with
+     limits, matrices, code) are shown as a picture of the original
+     lines. Lines with only sub- and superscripts stay as text.
    - Shared material, such as a scenario or data table used by several
      questions, is attached to every question that needs it.
    - Figures printed under "Notes:" or "Solution:" are never attached to
@@ -68,6 +75,13 @@ The app reads the exact words from the PDF itself. A language model then works o
    info      several correct options (the player shows one choice today)
 
 8. SAVE AS A DRAFT -> YOU REVIEW -> PUBLISH
+
+9. SHOW IT TO STUDENTS
+   Text shows x_{a} and x^{2} as real sub- and superscripts.
+   Crops are served at 3 pixels per PDF point and shown at their
+   printed size next to the text (taking 11pt as the paper's body
+   text), so they grow with the student's text size setting.
+   Diagrams and tables are centred; formulas sit with the text.
 ```
 
 ## Why the model points instead of typing
@@ -152,7 +166,9 @@ docker compose run --rm --no-deps -e EXAMSIM_LLM_API_KEY \
 
 - **Several correct options:** the exam player lets a student pick only one option. Such questions are stored with every correct option and flagged `info`.
 - **Explanations:** the review screen shows explanations as text only. A worked-solution figure is noted but not shown.
-- **Questions longer than one batch plus one page:** a question can lose its marks line, as Q41 does in the sample paper.
+- **Questions longer than one batch plus one page:** the marks line can fall outside every batch. The code reads it from the page when exactly one "Item Weight" or "Marks" line sits between the question and the next one.
+- **Sub- and superscripts glued into one word:** when the PDF stores a subscript inside a word, as in "RMD" for MD with a subscript R, the text cannot show it. The model usually shows such formulas as a picture.
+- **Edited text:** the review screen shows the x_{a} notation as typed; students see it formatted.
 - **Provider limits:** if the key is rejected or the plan's usage limit is reached, the import stops calling the model and uses the rule-based parser.
 - **Privacy:** page images and text are sent to the model provider. Set `EXAMSIM_LLM_ZDR=true` to limit where they go.
 - **Testing so far:** one paper, from one course. Scanned papers, two-column layouts, other languages and other faculties still need test papers.

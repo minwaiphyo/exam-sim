@@ -366,3 +366,25 @@ func TestStudentBlocksDropAnswerLeaks(t *testing.T) {
 		t.Fatalf("ordinary statements were dropped: %q", got)
 	}
 }
+
+func TestParagraphsJoinWrappedLines(t *testing.T) {
+	at := func(top, right float64, words ...string) extraction.Line {
+		l := line(top, words...)
+		l.Box = extraction.Box{Left: 50, Top: top, Right: right, Bottom: top + 12}
+		return l
+	}
+	doc := &extraction.Document{Pages: []extraction.Page{page(1,
+		at(10, 560, "Some", "of", "these"),
+		at(24, 560, "lights", "are", "on.", "You", "may:"),
+		at(38, 300, "1.Move", "left."),
+		at(52, 560, "2.Stay", "in", "the", "room"),
+		at(66, 200, "and", "wait."),
+		at(100, 560, "A", "new", "paragraph."),
+	)}}
+	a := newAssembler(doc)
+	refs := []lineRef{{1, 1}, {1, 2}, {1, 3}, {1, 4}, {1, 5}, {1, 6}}
+	want := "Some of these lights are on. You may:\n1.Move left.\n2.Stay in the room and wait.\nA new paragraph."
+	if got := a.paragraphs(refs); got != want {
+		t.Fatalf("got %q", got)
+	}
+}

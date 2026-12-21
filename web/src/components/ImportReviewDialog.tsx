@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { SourceCrop } from './SourceCrop'
 import { importApi, type DraftQuestion, type ImportIssue, type RegionRepair } from '../library/importApi'
 import { ImportRegionReview } from './ImportRegionReview'
 import type { Paper } from '../library/types'
@@ -119,8 +120,8 @@ export function ImportReviewDialog({ paper, onClose, onPublished }: {
                   }} />
                 </label>
               ) : (
-                <img key={block.sourceId} className="question-image" loading="lazy"
-                  src={'/api/imports/' + paper.id + '/crops/' + block.sourceId} alt={'Source ' + block.type} />
+                <SourceCrop key={block.sourceId} type={block.type}
+                  src={'/api/imports/' + paper.id + '/crops/' + block.sourceId} />
               )) : <label>Prompt
                 <textarea required rows={3} value={question.prompt} onChange={(event) => {
                   const prompt = event.target.value

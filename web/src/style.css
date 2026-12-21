@@ -422,6 +422,34 @@ h3 {
   width: min(100%, 620px);
   margin: 24px 0;
 }
+/* Crops from a PDF keep their printed size relative to the question text,
+   taking 11pt as the paper's body text. Diagrams and tables are centred;
+   formulas sit with the text. */
+.source-crop {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  width: calc(var(--crop-points, 0) * var(--question-font-size, 17px) / 11);
+}
+.source-crop:not([style]) {
+  width: auto;
+  visibility: hidden;
+}
+.source-crop-figure {
+  margin: 20px auto;
+}
+.source-crop-inline {
+  margin: 6px 0 14px;
+}
+.question-copy sub,
+.question-copy sup,
+.answer-option sub,
+.answer-option sup,
+.solution-card sub,
+.solution-card sup {
+  font-size: 0.72em;
+  line-height: 0;
+}
 .answer-list {
   padding: 0;
   margin: 0;

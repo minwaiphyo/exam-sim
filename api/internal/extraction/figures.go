@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"image/draw"
 	"image/jpeg"
+	"math"
 	"os"
 	"strings"
 )
@@ -25,13 +26,74 @@ func RenderPage(ctx context.Context, runner Runner, path string, page, pixels in
 	return render(ctx, runner, path, tempImage(dir, page), page, pixels)
 }
 
-// Text returns a line's words joined by single spaces.
+// Text returns a line's words joined by single spaces. A small word printed
+// against the word before it and set lower or higher is written as a
+// subscript x_{a} or superscript x^{2}; words that touch, which the PDF
+// splits where the font changes, are joined without a space.
 func (l Line) Text() string {
-	words := make([]string, 0, len(l.Tokens))
+	normal := 0.0
 	for _, t := range l.Tokens {
-		words = append(words, strings.ReplaceAll(ligatures.Replace(t.Text), "\x00", ""))
+		normal = max(normal, t.Box.Bottom-t.Box.Top)
 	}
-	return strings.Join(words, " ")
+	var out strings.Builder
+	var base, script Box
+	open, inside := "", ""
+	closeScript := func() {
+		if open != "" {
+			// A full stop or comma after a subscript belongs to the sentence.
+			body := strings.TrimRight(inside, ".,;:?!")
+			if body == "" {
+				body = inside
+			}
+			out.WriteString(open + body + "}" + inside[len(body):])
+		}
+		open, inside = "", ""
+	}
+	for i, t := range l.Tokens {
+		word := strings.ReplaceAll(ligatures.Replace(t.Text), "\x00", "")
+		if i == 0 {
+			out.WriteString(word)
+			base = t.Box
+			continue
+		}
+		prev := l.Tokens[i-1].Box
+		gap := t.Box.Left - prev.Right
+		touching := gap < 0.6 && t.Box.Right > t.Box.Left
+		height := t.Box.Bottom - t.Box.Top
+		small := normal > 0 && height > 0 && height < normal*0.8
+		middle := (t.Box.Top + t.Box.Bottom) / 2
+		// A script with spaces inside it, such as z_{m +1}, carries on while
+		// the words stay small and level with it.
+		if open != "" && small && gap < normal*0.5 && math.Abs(middle-(script.Top+script.Bottom)/2) < height*0.25 {
+			if !touching {
+				inside += " "
+			}
+			inside += word
+			script = t.Box
+			continue
+		}
+		closeScript()
+		baseMiddle, shift := (base.Top+base.Bottom)/2, (base.Bottom-base.Top)*0.1
+		switch {
+		case touching && small && base.Bottom > base.Top && middle > baseMiddle+shift:
+			open = "_{"
+		case touching && small && base.Bottom > base.Top && middle < baseMiddle-shift:
+			open = "^{"
+		}
+		switch {
+		case open != "":
+			inside = word
+			script = t.Box
+		case touching:
+			out.WriteString(word)
+			base = t.Box
+		default:
+			out.WriteString(" " + word)
+			base = t.Box
+		}
+	}
+	closeScript()
+	return out.String()
 }
 
 // DetectFigures finds drawings, embedded pictures and other non-text ink.
@@ -130,9 +192,30 @@ func DetectFigures(img image.Image, page Page) []Visual {
 		}
 		pad := min(page.Width, page.Height) * .006
 		box = Box{max(0, box.Left-pad), max(0, box.Top-pad), min(page.Width, box.Right+pad), min(page.Height, box.Bottom+pad)}
-		figures = append(figures, Visual{Kind: "figure", Box: box})
+		figures = append(figures, Visual{Kind: "figure", Box: ClearOfText(box, page.Lines)})
 	}
 	return figures
+}
+
+// ClearOfText pulls the edges of a figure box back from text lines that sit
+// outside it, so a crop does not show the bottom of the sentence above it
+// or the top of the one below. Labels inside the drawing are left alone.
+func ClearOfText(box Box, lines []Line) Box {
+	const gap = 0.5
+	for _, line := range lines {
+		l := line.Box
+		if overlap(l.Left, l.Right, box.Left, box.Right) <= 0 || overlap(l.Top, l.Bottom, box.Top, box.Bottom) <= 0 {
+			continue
+		}
+		middle := (l.Top + l.Bottom) / 2
+		switch {
+		case middle < box.Top:
+			box.Top = min(l.Bottom+gap, box.Bottom)
+		case middle > box.Bottom:
+			box.Bottom = max(l.Top-gap, box.Top)
+		}
+	}
+	return box
 }
 
 func inked(c color.Color) bool {

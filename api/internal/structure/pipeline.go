@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"math"
 	"regexp"
 	"slices"
 	"sort"
@@ -508,17 +509,17 @@ func (a *assembler) blocks(raw []rawBlock) ([]Block, int, int) {
 			seenPage(page)
 		case "text":
 			refs, _ := expand(a.doc, b.From, b.To)
-			var text []string
+			var kept []lineRef
 			for _, r := range refs {
 				a.used[r] = true
-				if line := a.lineText(r); !bulletOnly(line) {
-					text = append(text, line)
+				if !bulletOnly(a.lineText(r)) {
+					kept = append(kept, r)
 				}
 			}
-			if len(text) == 0 {
+			if len(kept) == 0 {
 				continue
 			}
-			out = append(out, Block{Kind: "text", Text: strings.Join(text, "\n"), Page: refs[0].page, Region: -1})
+			out = append(out, Block{Kind: "text", Text: a.paragraphs(kept), Page: refs[0].page, Region: -1})
 			seenPage(refs[0].page)
 			seenPage(refs[len(refs)-1].page)
 		case "lines_as_image":
@@ -543,6 +544,17 @@ func (a *assembler) blocks(raw []rawBlock) ([]Block, int, int) {
 				}
 				pad := 3.0
 				box = extraction.Box{Left: max(0, box.Left-pad), Top: max(0, box.Top-pad), Right: min(page.Width, box.Right+pad), Bottom: min(page.Height, box.Bottom+pad)}
+				inside := map[int]bool{}
+				for _, r := range refs[start : end+1] {
+					inside[r.line-1] = true
+				}
+				var others []extraction.Line
+				for i, l := range page.Lines {
+					if !inside[i] {
+						others = append(others, l)
+					}
+				}
+				box = extraction.ClearOfText(box, others)
 				page.Visuals = append(page.Visuals, extraction.Visual{Kind: "math", Box: box})
 				out = append(out, Block{Kind: "math", Text: strings.Join(text, "\n"), Page: page.Number, Region: len(page.Visuals) - 1})
 				seenPage(page.Number)
@@ -551,6 +563,47 @@ func (a *assembler) blocks(raw []rawBlock) ([]Block, int, int) {
 		}
 	}
 	return out, first, last
+}
+
+var listStart = regexp.MustCompile(`^(?:[•▪◦·*\-–—]\s|\(?\d{1,2}[.)]|\(?[a-zA-Z][.)]\s|\(?[ivxIVX]{1,4}[.)]\s|[✓✔☑√])`)
+
+// paragraphs joins lines that the PDF wrapped only because the page ran out
+// of width, so the text reflows on screen. A break is kept after a line that
+// ends early or with a colon, before a list item, at a paragraph gap and
+// across pages.
+func (a *assembler) paragraphs(refs []lineRef) string {
+	var out strings.Builder
+	for i, r := range refs {
+		text := a.lineText(r)
+		if i == 0 {
+			out.WriteString(text)
+			continue
+		}
+		prev := refs[i-1]
+		if a.wrapped(prev, r) && !listStart.MatchString(text) && !strings.HasSuffix(a.lineText(prev), ":") {
+			out.WriteString(" " + text)
+		} else {
+			out.WriteString("\n" + text)
+		}
+	}
+	return out.String()
+}
+
+// wrapped reports whether next continues prev on the following line: prev
+// reaches close to the right edge of the page's text, next starts at the left
+// edge, and there is no paragraph gap between them.
+func (a *assembler) wrapped(prev, next lineRef) bool {
+	if prev.page != next.page {
+		return false
+	}
+	page := a.doc.Pages[prev.page-1]
+	p, n := page.Lines[prev.line-1].Box, page.Lines[next.line-1].Box
+	left, right := page.Width, 0.0
+	for _, l := range page.Lines {
+		left, right = min(left, l.Box.Left), max(right, l.Box.Right)
+	}
+	height := p.Bottom - p.Top
+	return right > left && p.Right >= right-(right-left)*0.15 && n.Top > p.Top && n.Top-p.Bottom < height*0.8 && math.Abs(n.Left-left) < height*2
 }
 
 var solutionLabel = regexp.MustCompile(`^(?i:(?:notes?|solutions?|worked solution|answers?|suggested answers?|explanations?|marking (?:scheme|notes)|updates?)\s*:?)$`)

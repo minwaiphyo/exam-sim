@@ -16,7 +16,7 @@ Report every question in reading order:
 - topic: the section or question-group title that applies to the question, or "". A scenario or problem title printed above the question text (such as "Spaceship Transport") stays in the stem.
 - stem: ordered blocks that make up what the student reads:
   - kind "text": a line range shown as text;
-  - kind "lines_as_image": a line range shown as a picture of the original because its meaning depends on layout the text lost: equations with subscripts, superscripts, fractions, sums or matrices, chemical formulas, code with indentation, music or other notation. Keep ordinary prose as "text";
+  - kind "lines_as_image": a line range shown as a picture of the original because its meaning depends on layout the text lost: stacked fractions, matrices, sums or integrals with limits above and below, chemical structures, code with indentation, music or other notation. The listing already writes subscripts as x_{a} and superscripts as x^{2}, and students see them formatted, so keep lines whose only notation is subscripts, superscripts or symbols as "text";
   - kind "region": a region id ("3:R1") for a table, drawing, diagram, graph or picture the question needs.
   For each block fill "from"/"to" for text kinds or "region" for regions, leaving the other fields "".
 - choices: for multiple-choice questions, each option with its printed label ("A", "B" ...) and its line range including the label. "correct" is "yes" or "no" when the paper marks the answer (tick, highlight, "Answer: B"), otherwise "unknown".

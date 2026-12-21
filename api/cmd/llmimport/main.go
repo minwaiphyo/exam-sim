@@ -155,8 +155,19 @@ func writeFigures(ctx context.Context, pdf string, doc extraction.Document, dir 
 			return err
 		}
 		var kinds []string
-		for _, v := range page.Visuals {
+		for j, v := range page.Visuals {
 			kinds = append(kinds, v.Kind)
+			out, err := os.Create(filepath.Join(dir, fmt.Sprintf("crop-%02d-%d-%s.png", i+1, j, v.Kind)))
+			if err != nil {
+				return err
+			}
+			err = extraction.RenderCrop(ctx, out, pdf, page.Number, page.Width, page.Height, v.Box)
+			if cerr := out.Close(); err == nil {
+				err = cerr
+			}
+			if err != nil {
+				return err
+			}
 		}
 		fmt.Printf("page %d: %d lines, regions %v\n", page.Number, len(page.Lines), kinds)
 	}
