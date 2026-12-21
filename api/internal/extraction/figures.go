@@ -1,0 +1,204 @@
+package extraction
+
+import (
+	"bytes"
+	"context"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/jpeg"
+	"os"
+	"strings"
+)
+
+// RenderPage rasterises one page with the same crop box used for text
+// extraction. pixels is the length of the longer image edge.
+func RenderPage(ctx context.Context, runner Runner, path string, page, pixels int) (image.Image, error) {
+	if runner == nil {
+		runner = Commands{}
+	}
+	dir, err := os.MkdirTemp("", "examsim-page-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	return render(ctx, runner, path, tempImage(dir, page), page, pixels)
+}
+
+// Text returns a line's words joined by single spaces.
+func (l Line) Text() string {
+	words := make([]string, 0, len(l.Tokens))
+	for _, t := range l.Tokens {
+		words = append(words, strings.ReplaceAll(ligatures.Replace(t.Text), "\x00", ""))
+	}
+	return strings.Join(words, " ")
+}
+
+// DetectFigures finds drawings, embedded pictures and other non-text ink.
+// It masks every extracted text line, groups the remaining ink and keeps
+// regions big enough to carry meaning: circuits, graphs, trees, photos,
+// chemical structures or pictures of tables. Ruled tables already in
+// page.Visuals are not reported again.
+func DetectFigures(img image.Image, page Page) []Visual {
+	b := img.Bounds()
+	width, height := b.Dx(), b.Dy()
+	if width == 0 || height == 0 || page.Width <= 0 || page.Height <= 0 {
+		return nil
+	}
+	const cell = 4
+	gw, gh := (width+cell-1)/cell, (height+cell-1)/cell
+	ink := make([]bool, gw*gh)
+	for y := 0; y < height; y++ {
+		for x := 0; x < width; x++ {
+			if inked(img.At(b.Min.X+x, b.Min.Y+y)) {
+				ink[(y/cell)*gw+x/cell] = true
+			}
+		}
+	}
+	sx, sy := float64(width)/page.Width, float64(height)/page.Height
+	for _, line := range page.Lines {
+		left, top := int((line.Box.Left*sx-1)/cell), int((line.Box.Top*sy-1)/cell)
+		right, bottom := int((line.Box.Right*sx+1)/cell), int((line.Box.Bottom*sy+1)/cell)
+		for gy := max(top, 0); gy <= min(bottom, gh-1); gy++ {
+			for gx := max(left, 0); gx <= min(right, gw-1); gx++ {
+				ink[gy*gw+gx] = false
+			}
+		}
+	}
+	// Join strokes that belong to one drawing before grouping.
+	const reach = 3
+	joined := make([]bool, len(ink))
+	for gy := 0; gy < gh; gy++ {
+		for gx := 0; gx < gw; gx++ {
+			if !ink[gy*gw+gx] {
+				continue
+			}
+			for dy := -reach; dy <= reach; dy++ {
+				for dx := -reach; dx <= reach; dx++ {
+					x, y := gx+dx, gy+dy
+					if x >= 0 && y >= 0 && x < gw && y < gh {
+						joined[y*gw+x] = true
+					}
+				}
+			}
+		}
+	}
+	seen := make([]bool, len(joined))
+	var boxes []Box
+	for start := range joined {
+		if !joined[start] || seen[start] {
+			continue
+		}
+		left, top, right, bottom := gw, gh, -1, -1
+		inkCells := 0
+		stack := []int{start}
+		seen[start] = true
+		for len(stack) > 0 {
+			at := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			gx, gy := at%gw, at/gw
+			if ink[at] {
+				inkCells++
+				left, top, right, bottom = min(left, gx), min(top, gy), max(right, gx), max(bottom, gy)
+			}
+			for _, next := range [4]int{at - 1, at + 1, at - gw, at + gw} {
+				if next < 0 || next >= len(joined) || seen[next] || !joined[next] {
+					continue
+				}
+				if (next == at-1 && gx == 0) || (next == at+1 && gx == gw-1) {
+					continue
+				}
+				seen[next] = true
+				stack = append(stack, next)
+			}
+		}
+		if right < 0 {
+			continue
+		}
+		box := Box{float64(left*cell) / sx, float64(top*cell) / sy, float64((right+1)*cell) / sx, float64((bottom+1)*cell) / sy}
+		w, h := box.Right-box.Left, box.Bottom-box.Top
+		if inkCells < 25 || w < page.Width*.05 || h < page.Height*.03 || w*h > page.Width*page.Height*.85 {
+			continue
+		}
+		boxes = append(boxes, box)
+	}
+	boxes = mergeNearby(boxes, min(page.Width, page.Height)*.015)
+	var figures []Visual
+	for _, box := range boxes {
+		if coveredByVisual(box, page.Visuals) {
+			continue
+		}
+		pad := min(page.Width, page.Height) * .006
+		box = Box{max(0, box.Left-pad), max(0, box.Top-pad), min(page.Width, box.Right+pad), min(page.Height, box.Bottom+pad)}
+		figures = append(figures, Visual{Kind: "figure", Box: box})
+	}
+	return figures
+}
+
+func inked(c color.Color) bool {
+	r, g, b, _ := c.RGBA()
+	r, g, b = r>>8, g>>8, b>>8
+	lum := (299*r + 587*g + 114*b) / 1000
+	spread := max(r, g, b) - min(r, g, b)
+	return lum < 200 || (spread > 60 && lum < 240)
+}
+
+func mergeNearby(boxes []Box, gap float64) []Box {
+	for merged := true; merged; {
+		merged = false
+		for i := 0; i < len(boxes) && !merged; i++ {
+			for j := i + 1; j < len(boxes); j++ {
+				a, b := boxes[i], boxes[j]
+				if a.Left-gap <= b.Right && b.Left-gap <= a.Right && a.Top-gap <= b.Bottom && b.Top-gap <= a.Bottom {
+					boxes[i] = union(a, b)
+					boxes = append(boxes[:j], boxes[j+1:]...)
+					merged = true
+					break
+				}
+			}
+		}
+	}
+	return boxes
+}
+
+func coveredByVisual(box Box, visuals []Visual) bool {
+	area := (box.Right - box.Left) * (box.Bottom - box.Top)
+	for _, v := range visuals {
+		shared := overlap(box.Left, box.Right, v.Box.Left, v.Box.Right) * overlap(box.Top, box.Bottom, v.Box.Top, v.Box.Bottom)
+		if area > 0 && shared/area > .5 {
+			return true
+		}
+	}
+	return false
+}
+
+// InRegion reports whether most of a line lies inside a box.
+func InRegion(line Box, region Box) bool {
+	return inVisual(line, []Visual{{Box: region}})
+}
+
+// AnnotatedJPEG outlines each region so a model can match region ids in the
+// text listing to the picture.
+func AnnotatedJPEG(img image.Image, page Page, regions []Visual) ([]byte, error) {
+	b := img.Bounds()
+	canvas := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+	draw.Draw(canvas, canvas.Bounds(), img, b.Min, draw.Src)
+	sx, sy := float64(b.Dx())/page.Width, float64(b.Dy())/page.Height
+	red := color.RGBA{220, 30, 30, 255}
+	for _, r := range regions {
+		x0, y0, x1, y1 := int(r.Box.Left*sx), int(r.Box.Top*sy), int(r.Box.Right*sx), int(r.Box.Bottom*sy)
+		for t := 0; t < 3; t++ {
+			for x := x0; x <= x1; x++ {
+				canvas.Set(x, y0+t, red)
+				canvas.Set(x, y1-t, red)
+			}
+			for y := y0; y <= y1; y++ {
+				canvas.Set(x0+t, y, red)
+				canvas.Set(x1-t, y, red)
+			}
+		}
+	}
+	var out bytes.Buffer
+	err := jpeg.Encode(&out, canvas, &jpeg.Options{Quality: 82})
+	return out.Bytes(), err
+}

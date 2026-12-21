@@ -18,13 +18,15 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/minwaiphyo/exam-sim/api/internal/dbgen"
+	"github.com/minwaiphyo/exam-sim/api/internal/structure"
 )
 
 const maxPDFSize = 20 << 20
 
 type paperImports struct {
 	localAuth
-	dir string
+	dir        string
+	structurer *structure.Pipeline
 }
 
 type importedPaper struct {
@@ -45,7 +47,14 @@ func (a localAuth) registerImportRoutes(mux *http.ServeMux, dir string) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	p := paperImports{localAuth: a, dir: dir}
+	structurer, err := structure.FromEnv(os.Getenv)
+	if err != nil {
+		return err
+	}
+	if structurer != nil {
+		log.Printf("PDF import uses the %s structure model", structurer.Model.Name())
+	}
+	p := paperImports{localAuth: a, dir: dir, structurer: structurer}
 	mux.HandleFunc("GET /api/imports", a.withDashboardAccount(p.list))
 	mux.HandleFunc("POST /api/imports", a.withDashboardAccount(p.upload))
 	mux.HandleFunc("GET /api/imports/{id}", a.withDashboardAccount(p.review))

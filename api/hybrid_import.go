@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -24,9 +25,11 @@ type importContentBlock struct {
 }
 
 type importQuestionContent struct {
-	Version int                  `json:"version"`
-	Number  string               `json:"number,omitempty"`
-	Blocks  []importContentBlock `json:"blocks"`
+	Version   int                  `json:"version"`
+	Number    string               `json:"number,omitempty"`
+	Topic     string               `json:"topic,omitempty"`
+	Selection string               `json:"selection,omitempty"`
+	Blocks    []importContentBlock `json:"blocks"`
 }
 
 type sourceGeometry struct {
@@ -60,20 +63,6 @@ func (p paperImports) convert(ctx context.Context, job dbgen.ImportJob) error {
 	if err != nil {
 		return err
 	}
-	questions, issues, err := examparse.Parse(converted.DraftPages())
-	if err != nil {
-		return err
-	}
-	if len(questions) == 0 && len(issues) == 0 {
-		issues = append(issues, examparse.RegionIssue{Page: 1, Reason: "No question boundaries could be established. Review the original PDF before publishing."})
-	}
-	issues = append(issues, evaluateVisualAssignments(converted, questions)...)
-	config, err := json.Marshal(map[string]any{
-		"native": "poppler", "ocr": "tesseract", "device": "cpu", "correctionConfidence": policy.MinCorrection, "scannedCriticalConfidence": policy.MinScannedCritical,
-	})
-	if err != nil {
-		return err
-	}
 	answers := map[string]string{}
 	if job.AnswerKeyDocumentID.Valid {
 		key, err := q.GetImportDocument(ctx, job.AnswerKeyDocumentID)
@@ -90,6 +79,36 @@ func (p paperImports) convert(ctx context.Context, job dbgen.ImportJob) error {
 			return err
 		}
 		answers = indexImportAnswers(pages)
+	}
+	structureStatus := "disabled"
+	if p.structurer != nil {
+		structured := cloneDocument(converted)
+		result, err := p.structurer.Run(ctx, filepath.Join(p.dir, doc.ObjectKey), &structured, job.ID.String())
+		log.Printf("Import job %s: structure pass by %s used %d calls, %d input and %d output tokens, about $%.4f",
+			job.ID.String(), result.Model, result.Calls, result.Usage.InputTokens+result.Usage.CacheReadTokens+result.Usage.CacheWriteTokens, result.Usage.OutputTokens, result.Usage.CostUSD)
+		if err == nil {
+			return p.saveStructured(ctx, job, doc, structured, result, answers, policy)
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		log.Printf("Import job %s: structure pass failed, using the basic parser: %v", job.ID.String(), err)
+		structureStatus = "failed"
+	}
+	questions, issues, err := examparse.Parse(converted.DraftPages())
+	if err != nil {
+		return err
+	}
+	if len(questions) == 0 && len(issues) == 0 {
+		issues = append(issues, examparse.RegionIssue{Page: 1, Reason: "No question boundaries could be established. Review the original PDF before publishing."})
+	}
+	issues = append(issues, evaluateVisualAssignments(converted, questions)...)
+	config, err := json.Marshal(map[string]any{
+		"native": "poppler", "ocr": "tesseract", "device": "cpu", "correctionConfidence": policy.MinCorrection, "scannedCriticalConfidence": policy.MinScannedCritical,
+		"structure": structureStatus,
+	})
+	if err != nil {
+		return err
 	}
 	numbers := make(map[string]int)
 	for _, question := range questions {
