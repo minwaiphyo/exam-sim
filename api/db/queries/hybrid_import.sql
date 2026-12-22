@@ -94,3 +94,8 @@ WHERE exam_id = $1 AND position >= $2;
 -- name: CompleteImportPositionShift :exec
 UPDATE questions SET position = position - 999
 WHERE exam_id = $1 AND position >= 1000;
+
+-- name: SetImportedQuestionDetails :exec
+UPDATE questions SET explanation = sqlc.narg(explanation),
+    marks = COALESCE(sqlc.narg(marks)::text::numeric, marks)
+WHERE exam_id = sqlc.arg(exam_id) AND id = sqlc.arg(id);

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { SourceCrop } from './SourceCrop'
 import { importApi, type DraftQuestion, type ImportIssue, type RegionRepair } from '../library/importApi'
 import { ImportRegionReview } from './ImportRegionReview'
 import type { Paper } from '../library/types'
@@ -119,14 +120,31 @@ export function ImportReviewDialog({ paper, onClose, onPublished }: {
                   }} />
                 </label>
               ) : (
-                <img key={block.sourceId} className="question-image" loading="lazy"
-                  src={'/api/imports/' + paper.id + '/crops/' + block.sourceId} alt={'Source ' + block.type} />
+                <SourceCrop key={block.sourceId} block={block}
+                  src={'/api/imports/' + paper.id + '/crops/' + block.sourceId} />
               )) : <label>Prompt
                 <textarea required rows={3} value={question.prompt} onChange={(event) => {
                   const prompt = event.target.value
                   edit(question.id, (current) => ({ ...current, prompt }))
                 }} />
               </label>}
+              {question.type === 'multiple_choice' && (
+                <label className="import-selection">
+                  <input type="checkbox" checked={question.selection === 'multiple'} onChange={(event) => {
+                    const multiple = event.target.checked
+                    edit(question.id, (current) => {
+                      // Back to one answer: keep the first option marked correct.
+                      const first = current.choices?.find((item) => item.correct)?.id
+                      return {
+                        ...current,
+                        selection: multiple ? 'multiple' : '',
+                        choices: multiple ? current.choices : current.choices?.map((item) => ({ ...item, correct: item.id === first })) ?? null,
+                      }
+                    })
+                  }} />
+                  Students can select several options
+                </label>
+              )}
               {question.choices?.map((choice) => (
                 <div key={choice.id} className="import-choice">
                   <label>Option {choice.label}
@@ -137,12 +155,17 @@ export function ImportReviewDialog({ paper, onClose, onPublished }: {
                       }))
                     }} />
                   </label>
+                  {choice.blocks?.filter((block) => block.type !== 'text').map((block) => (
+                    <SourceCrop key={block.sourceId} block={block} layout="inline"
+                      src={'/api/imports/' + paper.id + '/crops/' + block.sourceId} />
+                  ))}
                   <label className="import-correct">
                     <input type="checkbox" checked={choice.correct} onChange={(event) => {
                       const correct = event.target.checked
                       edit(question.id, (current) => ({
                         ...current, choices: current.choices?.map((item) => ({
-                          ...item, correct: item.id === choice.id && correct,
+                          // Several answers may be correct only in multiple-select mode.
+                          ...item, correct: item.id === choice.id ? correct : current.selection === 'multiple' && item.correct,
                         })) ?? null,
                       }))
                     }} />

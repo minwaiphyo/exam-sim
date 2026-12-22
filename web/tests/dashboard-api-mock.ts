@@ -27,7 +27,9 @@ const upload = {
 }
 const draft = [{ id: 'draft-q1', type: 'short_answer', prompt: 'Original extracted prompt', modelAnswer: '', choices: null }]
 
-export async function mockDashboardApi(page: Page, initialDraft: DraftQuestion[] = draft) {
+// multipleSelect makes the first question "select all that apply" with these
+// correct option ids.
+export async function mockDashboardApi(page: Page, initialDraft: DraftQuestion[] = draft, multipleSelect?: string[]) {
   let settings = { ...defaultSettings }
   const attempts: PlayerState[] = []
   let imported: (typeof upload & { error?: string }) | null = null
@@ -74,7 +76,9 @@ export async function mockDashboardApi(page: Page, initialDraft: DraftQuestion[]
       startedAt: now.toISOString(), deadlineAt: new Date(Number(now) + settings.durationMinutes * 60000).toISOString(),
       currentQuestionId: questions[0].id, currentQuestionEnteredAt: now.toISOString(),
       status: 'in_progress', submittedAt: null, referenceSheetUrl: demoDetail.referenceSheetUrl,
-      questions: questions.map((question, index) => ({ ...question, position: index + 1 })),
+      questions: questions.map((question, index) => ({
+        ...question, position: index + 1, ...(index === 0 && multipleSelect ? { selection: 'multiple' as const } : {}),
+      })),
     }
     attempts.push(attempt)
     return route.fulfill({ status: 201, json: attempt })
@@ -99,7 +103,8 @@ export async function mockDashboardApi(page: Page, initialDraft: DraftQuestion[]
       attempt.submissionReason = 'manual'
       attempt.questions = attempt.questions.map((question): PlayerQuestion => {
         const solution = solutions[question.id]
-        return { ...question, solution: { correctChoiceIds: solution.choice ? [solution.choice] : [], explanation: solution.explanation } }
+        const correct = question.selection === 'multiple' && multipleSelect ? multipleSelect : solution.choice ? [solution.choice] : []
+        return { ...question, solution: { correctChoiceIds: correct, explanation: solution.explanation } }
       })
     }
     return route.fulfill({ json: attempt })

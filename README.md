@@ -4,7 +4,7 @@ ExamSim helps students practise university exam papers under configurable exam c
 
 The current build includes a paper dashboard, a timed practice assessment, and PostgreSQL-backed local account and session authentication. Students can configure the sample assessment, answer multiple-choice and short-answer questions, resume an attempt, and review or retry it.
 
-Automatic PDF-to-exam conversion and backend exam persistence are planned. Uploaded PDFs and practice responses currently stay in browser storage, separated by account.
+Uploaded PDFs are converted into editable exam drafts on the server: Poppler and Tesseract read the text, and with a model key configured a language model works out the question structure. See [How PDF import works](docs/llm-import-pipeline.md). Drafts, attempts and responses are stored in PostgreSQL.
 
 ## Getting started
 

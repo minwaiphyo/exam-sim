@@ -18,13 +18,15 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/minwaiphyo/exam-sim/api/internal/dbgen"
+	"github.com/minwaiphyo/exam-sim/api/internal/structure"
 )
 
 const maxPDFSize = 20 << 20
 
 type paperImports struct {
 	localAuth
-	dir string
+	dir        string
+	structurer *structure.Pipeline
 }
 
 type importedPaper struct {
@@ -45,7 +47,11 @@ func (a localAuth) registerImportRoutes(mux *http.ServeMux, dir string) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	p := paperImports{localAuth: a, dir: dir}
+	structurer := structure.FromEnv(os.Getenv)
+	if structurer != nil {
+		log.Printf("PDF import uses the %s structure model", structurer.Model.Name())
+	}
+	p := paperImports{localAuth: a, dir: dir, structurer: structurer}
 	mux.HandleFunc("GET /api/imports", a.withDashboardAccount(p.list))
 	mux.HandleFunc("POST /api/imports", a.withDashboardAccount(p.upload))
 	mux.HandleFunc("GET /api/imports/{id}", a.withDashboardAccount(p.review))
@@ -309,10 +315,11 @@ func (p paperImports) retry(w http.ResponseWriter, r *http.Request, owner pgtype
 }
 
 type draftChoice struct {
-	ID      string `json:"id"`
-	Label   string `json:"label"`
-	Text    string `json:"text"`
-	Correct bool   `json:"correct"`
+	ID      string               `json:"id"`
+	Label   string               `json:"label"`
+	Text    string               `json:"text"`
+	Correct bool                 `json:"correct"`
+	Blocks  []importContentBlock `json:"blocks,omitempty"`
 }
 type draftQuestion struct {
 	ID          string               `json:"id"`
@@ -323,6 +330,8 @@ type draftQuestion struct {
 	Blocks      []importContentBlock `json:"blocks,omitempty"`
 	Number      string               `json:"number,omitempty"`
 	SourcePages []int32              `json:"sourcePages,omitempty"`
+	// Selection is "multiple" when students may choose several options.
+	Selection string `json:"selection,omitempty"`
 }
 
 func (p paperImports) review(w http.ResponseWriter, r *http.Request, owner pgtype.UUID) {
@@ -348,7 +357,7 @@ func (p paperImports) review(w http.ResponseWriter, r *http.Request, owner pgtyp
 		}
 		grouped := make(map[pgtype.UUID][]draftChoice)
 		for _, choice := range options {
-			grouped[choice.QuestionID] = append(grouped[choice.QuestionID], draftChoice{choice.ID.String(), choice.Label, choice.Content, choice.IsCorrect.Bool})
+			grouped[choice.QuestionID] = append(grouped[choice.QuestionID], draftChoice{ID: choice.ID.String(), Label: choice.Label, Text: choice.Content, Correct: choice.IsCorrect.Bool})
 		}
 		result := make([]draftQuestion, 0, len(questions))
 		for _, question := range questions {
@@ -358,7 +367,15 @@ func (p paperImports) review(w http.ResponseWriter, r *http.Request, owner pgtyp
 					return nil, err
 				}
 			}
-			result = append(result, draftQuestion{ID: question.ID.String(), Type: question.Type, Prompt: question.Prompt, ModelAnswer: question.ModelAnswer.String, Choices: grouped[question.ID], Blocks: content.Blocks, Number: content.Number, SourcePages: pageByQuestion[question.ID]})
+			choices := grouped[question.ID]
+			for i := range choices {
+				choices[i].Blocks = content.Choices[choices[i].Label].Blocks
+			}
+			selection := ""
+			if question.Type == "multiple_choice" && contentSelection(question.Content) == "multiple" {
+				selection = "multiple"
+			}
+			result = append(result, draftQuestion{ID: question.ID.String(), Type: question.Type, Prompt: question.Prompt, ModelAnswer: question.ModelAnswer.String, Choices: choices, Blocks: content.Blocks, Number: content.Number, SourcePages: pageByQuestion[question.ID], Selection: selection})
 		}
 		return result, nil
 	})
@@ -403,6 +420,29 @@ func (p paperImports) save(w http.ResponseWriter, r *http.Request, owner pgtype.
 			}
 			if count != 1 {
 				return nil, pgx.ErrNoRows
+			}
+			if len(edit.Choices) > 0 {
+				correct := 0
+				for _, choice := range edit.Choices {
+					if choice.Correct {
+						correct++
+					}
+				}
+				multiple := edit.Selection == "multiple"
+				if correct > 1 && !multiple {
+					return nil, apiProblem{400, "invalid_question", "Allow several answers to mark more than one option correct."}
+				}
+				stored, err := q.GetDraftQuestionContent(ctx, dbgen.GetDraftQuestionContentParams{ExamID: exam.ID, ID: id})
+				if err != nil {
+					return nil, err
+				}
+				content, err := withSelection(stored, multiple)
+				if err != nil {
+					return nil, err
+				}
+				if err = q.SetHybridQuestionContent(ctx, dbgen.SetHybridQuestionContentParams{ID: id, Content: content}); err != nil {
+					return nil, err
+				}
 			}
 			for _, choice := range edit.Choices {
 				option, err := examUUID(choice.ID)

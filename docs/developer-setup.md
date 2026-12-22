@@ -268,6 +268,8 @@ Related: [Project description](project-description.md) · [System design](system
 
 Run `docker compose up -d --build api` to start the API with the CPU-only hybrid importer. See [PDF extraction benchmark](ocr-benchmark.md) for the review workflow and test results.
 
+To let a language model work out the question structure, put a provider key in `.env` as `EXAMSIM_LLM_API_KEY`. A `COMMAND_CODE_API_KEY` entry also works. Then run `docker compose up -d api`. The API log shows `PDF import uses the claude-haiku-5-5 structure model`. Without a key, imports use the rule-based parser. See [How PDF import works](llm-import-pipeline.md) for the steps, settings, cost and test results.
+
 ## Email verification
 
 Run `docker compose up -d api` from the repository root to start PostgreSQL, Mailpit, and the API with the new configuration. Open the app's signup screen and use a test email address. Open [the local Mailpit inbox](http://127.0.0.1:8025), copy the six-digit verification code, then verify and sign in. Mailpit keeps development messages local. Existing accounts can sign in with their original password to reach the verification screen and request a code.

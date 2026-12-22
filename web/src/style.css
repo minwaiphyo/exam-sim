@@ -422,6 +422,36 @@ h3 {
   width: min(100%, 620px);
   margin: 24px 0;
 }
+/* Crops from a PDF keep their printed size relative to the question text,
+   taking 11pt as the paper's body text. Diagrams and tables are centred;
+   formulas sit with the text. */
+.source-crop {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  width: calc(var(--crop-points, 0) * var(--question-font-size, 17px) / 11);
+  /* White picture backgrounds take the colour behind them. */
+  mix-blend-mode: multiply;
+}
+.source-crop:not([style]) {
+  width: auto;
+  visibility: hidden;
+}
+.source-crop-figure {
+  margin: 20px auto;
+}
+.source-crop-inline {
+  margin: 6px 0 14px;
+}
+.question-copy sub,
+.question-copy sup,
+.answer-option sub,
+.answer-option sup,
+.solution-card sub,
+.solution-card sup {
+  font-size: 0.72em;
+  line-height: 0;
+}
 .answer-list {
   padding: 0;
   margin: 0;
@@ -479,6 +509,51 @@ h3 {
 }
 .choice-text {
   line-height: 1.6;
+}
+.choice-box {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  border: 1.5px solid #8796a2;
+  border-radius: 6px;
+  background: #fff;
+  color: #fff;
+}
+.answer-option.multiple.selected .choice-box {
+  border-color: var(--blue);
+  background: var(--blue);
+}
+.answer-option.multiple label {
+  gap: 16px;
+}
+.answer-option.is-correct {
+  border-color: #2f8f5b;
+  background: #eef8f2;
+}
+.answer-option.is-missed {
+  border: 1.5px dashed #2f8f5b;
+}
+.choice-mark.is-missed {
+  color: #2f8f5b;
+}
+.answer-option.is-incorrect {
+  border-color: #c44536;
+  background: #fbefed;
+}
+.choice-mark {
+  margin-left: auto;
+  padding-left: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.choice-mark.is-correct {
+  color: #2f8f5b;
+}
+.choice-mark.is-incorrect {
+  color: #c44536;
 }
 .selected-check {
   color: var(--blue);
@@ -1484,4 +1559,12 @@ h3 {
   font-size: 12px;
   line-height: 1.7;
   border-radius: 4px;
+}
+.choice-text .source-crop {
+  margin: 2px 0;
+}
+.source-crop-symbol {
+  display: inline-block;
+  vertical-align: middle;
+  margin: 0 2px;
 }

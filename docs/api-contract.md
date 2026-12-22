@@ -72,7 +72,7 @@ Errors have an `error` object with a `code` and `message`. For example:
 | `POST /api/exams/{id}/attempts` | Starts an attempt with saved settings, or resumes the active one. Use an `Idempotency-Key` header to repeat a start request safely. |
 | `GET /api/exams/{id}/attempts` | Lists the signed-in student's attempt history. |
 | `GET /api/attempts/{id}` | Returns the attempt, server clock, current question, settings, and saved answers. |
-| `PUT /api/attempts/{id}/answers/{questionId}` | Accepts `{ expectedRevision, response: { value, flagged, eliminated } }`. An unsaved question has revision 0. |
+| `PUT /api/attempts/{id}/answers/{questionId}` | Accepts `{ expectedRevision, response: { value, flagged, eliminated } }`. An unsaved question has revision 0. For a multiple-choice question, `value` is the chosen option id; for a multiple-select question (`selection: "multiple"`), it is the chosen option ids in option order, joined by commas. Every id must belong to the question, appear once and not be eliminated. |
 | `POST /api/attempts/{id}/navigation` | Accepts `{ targetQuestionId }` and returns the updated attempt. |
 | `POST /api/attempts/{id}/submit` | Finalizes the attempt and returns the review state. |
 | `GET /api/attempts/{id}/review` | Returns submitted answers and available solutions. |
@@ -85,8 +85,8 @@ Solutions are included after submission. The server enforces deadlines, account 
 | --- | --- |
 | `POST /api/imports` | Accepts multipart fields `question_paper`, and optionally `answer_key` and `reference_sheet`. Returns the queued draft. |
 | `GET /api/imports` | Lists drafts and their current conversion status and progress. |
-| `GET /api/imports/{id}` | Returns draft questions, source page numbers, and ordered text or crop blocks when available. |
-| `PUT /api/imports/{id}/draft` | Saves edits to prompts, model answers, and existing options. |
+| `GET /api/imports/{id}` | Returns draft questions, source page numbers, ordered text or crop blocks when available, `selection: "multiple"` for multiple-select questions, and crop blocks for options printed as pictures. |
+| `PUT /api/imports/{id}/draft` | Saves edits to prompts, model answers, existing options and the selection mode. More than one correct option requires `selection: "multiple"`; otherwise it returns `400`. |
 | `GET /api/imports/{id}/issues` | Lists page-level review issues, evidence, and resolution state. |
 | `POST /api/imports/{id}/issues/{issueId}/resolve` | Saves a verified prompt and choices, optionally editing the selected draft question on the same page. Send `regionComplete: true` after verifying the full region. |
 | `GET /api/imports/{id}/crops/{sourceId}` | Renders a source crop for the draft owner. |

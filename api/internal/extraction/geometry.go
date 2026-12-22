@@ -155,6 +155,10 @@ func abs(n int) int {
 	return n
 }
 
+// CropScale is the number of image pixels per PDF point in a crop. The web
+// app relies on it to show a crop at its printed size next to the text.
+const CropScale = 3.0
+
 // RenderCrop uses the same visible crop box as extraction.
 func RenderCrop(ctx context.Context, output io.Writer, path string, page int, width, height float64, box Box) error {
 	if width <= 0 || height <= 0 || box.Left < 0 || box.Top < 0 || box.Right > width || box.Bottom > height || box.Right <= box.Left || box.Bottom <= box.Top {
@@ -165,7 +169,7 @@ func RenderCrop(ctx context.Context, output io.Writer, path string, page int, wi
 		return err
 	}
 	defer os.RemoveAll(temp)
-	img, err := render(ctx, Commands{}, path, tempImage(temp, page), page, 2400)
+	img, err := render(ctx, Commands{}, path, tempImage(temp, page), page, min(4800, int(math.Ceil(max(width, height)*CropScale))))
 	if err != nil {
 		return err
 	}

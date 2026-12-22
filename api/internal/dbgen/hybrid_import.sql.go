@@ -454,6 +454,29 @@ func (q *Queries) SetImportExtraction(ctx context.Context, arg SetImportExtracti
 	return result.RowsAffected(), nil
 }
 
+const setImportedQuestionDetails = `-- name: SetImportedQuestionDetails :exec
+UPDATE questions SET explanation = $1,
+    marks = COALESCE($2::text::numeric, marks)
+WHERE exam_id = $3 AND id = $4
+`
+
+type SetImportedQuestionDetailsParams struct {
+	Explanation pgtype.Text
+	Marks       pgtype.Text
+	ExamID      pgtype.UUID
+	ID          pgtype.UUID
+}
+
+func (q *Queries) SetImportedQuestionDetails(ctx context.Context, arg SetImportedQuestionDetailsParams) error {
+	_, err := q.db.Exec(ctx, setImportedQuestionDetails,
+		arg.Explanation,
+		arg.Marks,
+		arg.ExamID,
+		arg.ID,
+	)
+	return err
+}
+
 const stageImportPositionShift = `-- name: StageImportPositionShift :exec
 UPDATE questions SET position = position + 1000
 WHERE exam_id = $1 AND position >= $2
