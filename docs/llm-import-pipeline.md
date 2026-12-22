@@ -17,6 +17,11 @@ The app reads the exact words from the PDF itself. A language model then works o
    Every line of text and where it sits on the page.
    A small word printed against the one before it, set lower or
    higher, is written as a subscript x_{a} or superscript x^{2}.
+   Some equation fonts (Word's Cambria Math, for example) break the
+   PDF's text layer: x₁ comes out as "𝑥#". Such lines are spotted
+   (maths letters next to subscripts made of punctuation), and once a
+   paper has one, every line with maths letters is shown to students
+   as a picture of the printed line instead of its text.
    Pages with no text (scans) go through Tesseract OCR.
 
 3. PICTURE EACH PAGE AND FIND VISUALS  (free, on our server)
@@ -68,7 +73,11 @@ The app reads the exact words from the PDF itself. A language model then works o
    - Shared material, such as a scenario or data table used by several
      questions, is attached to every question that needs it.
    - Figures printed under "Notes:" or "Solution:" are never attached to
-     another question, because they can reveal its answer.
+     a question, because they can reveal its answer. The solution ends at
+     the next line the model placed in a question, so it works whatever
+     the numbering looks like ("Question #: 5", "5A.", "Q5(a)").
+   - Marks printed on their own line ("Item Weight: 1.0") win over the
+     model's reading when the two differ.
    - Question numbers are checked against the printed "Question #: N"
      labels. A missed line between the question text and its options is
      put back.
@@ -180,4 +189,4 @@ docker compose run --rm --no-deps -e EXAMSIM_LLM_API_KEY \
 - **Several blanks in one question:** a question such as "fill in [ 1 , 2 , 3 ]" is stored as one short answer with one answer box.
 - **Provider limits:** if the key is rejected or the plan's usage limit is reached, the import stops calling the model and uses the rule-based parser.
 - **Privacy:** page images and text are sent to the model provider. Set `EXAMSIM_LLM_ZDR=true` to limit where they go.
-- **Testing so far:** two papers, from one course (the CS2109S midterm with solutions and the final without). Scanned papers, two-column layouts, other languages and other faculties still need test papers.
+- **Testing so far:** three papers, from one course: the CS2109S midterm with solutions and the final without (both Examplify exports), and a Semester 2 final with solutions made in Word, with Cambria Math equations and "1A"-style numbering. Scanned papers, two-column layouts, other languages and other faculties still need test papers.

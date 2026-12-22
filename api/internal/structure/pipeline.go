@@ -308,6 +308,7 @@ func pageListing(doc *extraction.Document, n int) string {
 		fmt.Fprintf(&listing, "\n%d:R%d %s, left %d%% top %d%% right %d%% bottom %d%%", n, i+1, v.Kind,
 			pct(v.Box.Left, page.Width), pct(v.Box.Top, page.Height), pct(v.Box.Right, page.Width), pct(v.Box.Bottom, page.Height))
 	}
+	broken := brokenMaths(doc)
 	listing.WriteString("\nLines:")
 	for i, line := range page.Lines {
 		fmt.Fprintf(&listing, "\n%d:%d ", n, i+1)
@@ -316,6 +317,9 @@ func pageListing(doc *extraction.Document, n int) string {
 				fmt.Fprintf(&listing, "[in %d:R%d] ", n, r+1)
 				break
 			}
+		}
+		if text := strings.TrimSpace(line.Text()); garbledText(text) || (broken && hasMathsLetter(text)) {
+			listing.WriteString("[text layer garbled; read this line from the image] ")
 		}
 		listing.WriteString(line.Text())
 	}
@@ -491,10 +495,16 @@ type assembler struct {
 	pending   []pendingContext
 	used      map[lineRef]bool
 	regions   map[[2]int]bool
+	// questionLines holds the lines the model placed in a question's text,
+	// options or shared material. A worked solution ends at the first one.
+	questionLines map[lineRef]bool
+	// brokenMaths is set when some line's maths came out garbled, so every
+	// line with maths letters in the paper is suspect.
+	brokenMaths bool
 }
 
 func newAssembler(doc *extraction.Document) *assembler {
-	return &assembler{doc: doc, contexts: map[string][]Block{}, used: map[lineRef]bool{}, regions: map[[2]int]bool{}, solution: solutionRegions(doc)}
+	return &assembler{doc: doc, contexts: map[string][]Block{}, used: map[lineRef]bool{}, regions: map[[2]int]bool{}, questionLines: map[lineRef]bool{}, brokenMaths: brokenMaths(doc)}
 }
 
 func (a *assembler) issue(page int, severity, format string, args ...any) {
@@ -558,47 +568,32 @@ func (a *assembler) blocks(raw []rawBlock) ([]Block, int, int) {
 				}
 				part := kept[:end]
 				kept = kept[end:]
-				out = append(out, Block{Kind: "text", Text: a.paragraphs(part), Page: part[0].page, Region: -1, top: a.doc.Pages[part[0].page-1].Lines[part[0].line-1].Box.Top})
+				// Lines whose text layer is wrong are shown as printed.
+				for len(part) > 0 {
+					bad := a.garbled(part[0])
+					n := 1
+					for n < len(part) && a.garbled(part[n]) == bad {
+						n++
+					}
+					run := part[:n]
+					part = part[n:]
+					if bad {
+						out = append(out, a.cropLines(run, false)...)
+						continue
+					}
+					out = append(out, Block{Kind: "text", Text: a.paragraphs(run), Page: run[0].page, Region: -1, top: a.doc.Pages[run[0].page-1].Lines[run[0].line-1].Box.Top})
+				}
 			}
 			seenPage(refs[0].page)
 			seenPage(refs[len(refs)-1].page)
 		case "lines_as_image":
 			refs, _ := expand(a.doc, b.From, b.To)
-			for start := 0; start < len(refs); {
-				end := start
-				for end+1 < len(refs) && refs[end+1].page == refs[start].page {
-					end++
-				}
-				page := &a.doc.Pages[refs[start].page-1]
-				var box extraction.Box
-				var text []string
-				for _, r := range refs[start : end+1] {
-					a.used[r] = true
-					line := page.Lines[r.line-1]
-					text = append(text, a.lineText(r))
-					if box == (extraction.Box{}) {
-						box = line.Box
-					} else {
-						box = extraction.Box{Left: min(box.Left, line.Box.Left), Top: min(box.Top, line.Box.Top), Right: max(box.Right, line.Box.Right), Bottom: max(box.Bottom, line.Box.Bottom)}
-					}
-				}
-				pad := 3.0
-				box = extraction.Box{Left: max(0, box.Left-pad), Top: max(0, box.Top-pad), Right: min(page.Width, box.Right+pad), Bottom: min(page.Height, box.Bottom+pad)}
-				inside := map[int]bool{}
-				for _, r := range refs[start : end+1] {
-					inside[r.line-1] = true
-				}
-				var others []extraction.Line
-				for i, l := range page.Lines {
-					if !inside[i] {
-						others = append(others, l)
-					}
-				}
-				box = extraction.ClearOfText(box, others)
-				page.Visuals = append(page.Visuals, extraction.Visual{Kind: "math", Box: box})
-				out = append(out, Block{Kind: "math", Text: strings.Join(text, "\n"), Page: page.Number, Region: len(page.Visuals) - 1, top: box.Top})
-				seenPage(page.Number)
-				start = end + 1
+			for _, r := range refs {
+				a.used[r] = true
+			}
+			for _, crop := range a.cropLines(refs, false) {
+				out = append(out, crop)
+				seenPage(crop.Page)
 			}
 		}
 	}
@@ -675,36 +670,152 @@ func (a *assembler) wrapped(prev, next lineRef) bool {
 	return right > left && p.Right >= right-(right-left)*0.15 && n.Top > p.Top && n.Top-p.Bottom < height*0.8 && math.Abs(n.Left-left) < height*2
 }
 
+// cropLines makes one picture per page of the given lines, as printed.
+// Without the label, an option's crop starts after its "A." prefix.
+func (a *assembler) cropLines(refs []lineRef, withoutLabel bool) []Block {
+	var out []Block
+	for start := 0; start < len(refs); {
+		end := start
+		for end+1 < len(refs) && refs[end+1].page == refs[start].page {
+			end++
+		}
+		page := &a.doc.Pages[refs[start].page-1]
+		var box extraction.Box
+		var text []string
+		for i, r := range refs[start : end+1] {
+			line := page.Lines[r.line-1]
+			text = append(text, a.lineText(r))
+			lineBox := line.Box
+			if withoutLabel && i == 0 && start == 0 && len(line.Tokens) > 1 && choicePrefix.MatchString(line.Tokens[0].Text) {
+				lineBox.Left = line.Tokens[1].Box.Left
+			}
+			if box == (extraction.Box{}) {
+				box = lineBox
+			} else {
+				box = extraction.Box{Left: min(box.Left, lineBox.Left), Top: min(box.Top, lineBox.Top), Right: max(box.Right, lineBox.Right), Bottom: max(box.Bottom, lineBox.Bottom)}
+			}
+		}
+		pad := 3.0
+		box = extraction.Box{Left: max(0, box.Left-pad), Top: max(0, box.Top-pad), Right: min(page.Width, box.Right+pad), Bottom: min(page.Height, box.Bottom+pad)}
+		inside := map[int]bool{}
+		for _, r := range refs[start : end+1] {
+			inside[r.line-1] = true
+		}
+		var others []extraction.Line
+		for i, l := range page.Lines {
+			if !inside[i] {
+				others = append(others, l)
+			}
+		}
+		box = extraction.ClearOfText(box, others)
+		page.Visuals = append(page.Visuals, extraction.Visual{Kind: "math", Box: box})
+		out = append(out, Block{Kind: "math", Text: strings.Join(text, "\n"), Page: page.Number, Region: len(page.Visuals) - 1, top: box.Top})
+		start = end + 1
+	}
+	return out
+}
+
+var punctuationScript = regexp.MustCompile(`[_^]\{[!"#$%&'()*+,./]+\}`)
+var punctuationOnly = regexp.MustCompile(`^[!"#$%&'()*+,./\s]{1,8}$`)
+
+// garbledText reports a line whose PDF text layer maps maths symbols to the
+// wrong characters, as some equation fonts do: maths letters next to
+// subscripts made only of punctuation, such as 𝑥_{#} for x with subscript 1.
+func garbledText(text string) bool {
+	if strings.ContainsRune(text, '\uFFFD') {
+		return true
+	}
+	if !punctuationScript.MatchString(text) {
+		return false
+	}
+	return hasMathsLetter(text)
+}
+
+// brokenMaths reports whether any line of the paper has garbled maths. The
+// equation font is then unreliable everywhere: it can also drop symbols
+// such as φ or turn a brace into "I" without leaving a trace.
+func brokenMaths(doc *extraction.Document) bool {
+	for _, page := range doc.Pages {
+		for _, line := range page.Lines {
+			if garbledText(strings.TrimSpace(line.Text())) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func hasMathsLetter(text string) bool {
+	for _, r := range text {
+		if (r >= 0x1D400 && r <= 0x1D7FF) || r == 'ℎ' {
+			return true
+		}
+	}
+	return false
+}
+
+// garbled reports whether a line's text is wrong. A short line of only
+// punctuation next to a garbled line, such as the limits of a sum, is
+// part of the same formula.
+func (a *assembler) garbled(r lineRef) bool {
+	suspect := func(text string) bool {
+		return garbledText(text) || (a.brokenMaths && hasMathsLetter(text))
+	}
+	text := a.lineText(r)
+	if suspect(text) {
+		return true
+	}
+	lines := a.doc.Pages[r.page-1].Lines
+	if punctuationOnly.MatchString(text) {
+		for _, n := range []int{r.line - 2, r.line} {
+			if n >= 0 && n < len(lines) && garbledText(strings.TrimSpace(lines[n].Text())) {
+				return true
+			}
+		}
+	}
+	// A piece of a formula the PDF split off on the same row, such as the
+	// "1," of a two-case definition, belongs to the same picture.
+	box := lines[r.line-1].Box
+	for i, other := range lines {
+		o := other.Box
+		shared := min(box.Bottom, o.Bottom) - max(box.Top, o.Top)
+		if i != r.line-1 && shared > min(box.Bottom-box.Top, o.Bottom-o.Top)*0.5 && suspect(strings.TrimSpace(other.Text())) {
+			return true
+		}
+	}
+	return false
+}
+
 var solutionLabel = regexp.MustCompile(`^(?i:(?:notes?|solutions?|worked solution|answers?|suggested answers?|explanations?|marking (?:scheme|notes)|updates?)\s*:?)$`)
 
 // solutionRegions finds regions printed after a "Notes:" or "Solution:"
 // label and before the next question number. Showing those with another
 // question could give its answer away.
-func solutionRegions(doc *extraction.Document) map[[2]int]bool {
+func (a *assembler) solutionRegions() map[[2]int]bool {
 	out := map[[2]int]bool{}
 	inSolution := false
-	for _, page := range doc.Pages {
+	for _, page := range a.doc.Pages {
 		lines := page.Lines
+		start := inSolution
 		state := make([]bool, len(lines))
 		for i, line := range lines {
 			text := strings.TrimSpace(line.Text())
-			if solutionLabel.MatchString(text) {
+			switch {
+			case solutionLabel.MatchString(text):
 				inSolution = true
-			} else if questionStart.MatchString(text) {
+			case questionStart.MatchString(text) || a.questionLines[lineRef{page.Number, i + 1}]:
 				inSolution = false
 			}
 			state[i] = inSolution
 		}
 		for index, v := range page.Visuals {
-			// The state that applies is that of the last line above the region.
-			above, found := false, false
+			// The state that applies is that of the line printed closest
+			// above the region; the PDF may list a page header last.
+			above, nearest := start, -1.0
 			for i, line := range lines {
-				if line.Box.Bottom <= v.Box.Top+1 && !extraction.InRegion(line.Box, v.Box) {
-					above, found = state[i], true
+				if (line.Box.Top+line.Box.Bottom)/2 < v.Box.Top && !extraction.InRegion(line.Box, v.Box) && line.Box.Bottom > nearest {
+					above, nearest = state[i], line.Box.Bottom
 				}
-			}
-			if !found {
-				above = startState(doc, page.Number)
 			}
 			if above {
 				out[[2]int{page.Number, index}] = true
@@ -714,28 +825,26 @@ func solutionRegions(doc *extraction.Document) map[[2]int]bool {
 	return out
 }
 
-func startState(doc *extraction.Document, number int) bool {
-	inSolution := false
-	for _, page := range doc.Pages[:number-1] {
-		for _, line := range page.Lines {
-			text := strings.TrimSpace(line.Text())
-			if solutionLabel.MatchString(text) {
-				inSolution = true
-			} else if questionStart.MatchString(text) {
-				inSolution = false
-			}
-		}
+// noteQuestionLines records the lines of question text, options or shared
+// material the model pointed at.
+func (a *assembler) noteQuestionLines(from, to string) {
+	refs, _ := expand(a.doc, from, to)
+	for _, r := range refs {
+		a.questionLines[r] = true
 	}
-	return inSolution
 }
 
 // withoutSolutionRegions drops worked-solution figures from student-facing
-// blocks.
-func (a *assembler) withoutSolutionRegions(blocks []Block, number string) []Block {
+// blocks. warned keeps one warning per figure.
+func (a *assembler) withoutSolutionRegions(blocks []Block, number string, warned map[[2]int]bool) []Block {
 	kept := blocks[:0:0]
 	for _, b := range blocks {
-		if b.Kind != "text" && b.Kind != "math" && a.solution[[2]int{b.Page, b.Region}] {
-			a.issue(b.Page, "warning", "A %s from a worked solution was kept out of question %s so it does not reveal an answer. Check whether the question needs it.", b.Kind, number)
+		key := [2]int{b.Page, b.Region}
+		if b.Kind != "text" && b.Kind != "math" && a.solution[key] {
+			if !warned[key] {
+				warned[key] = true
+				a.issue(b.Page, "warning", "A %s from a worked solution was kept out of question %s so it does not reveal an answer. Check whether the question needs it.", b.Kind, number)
+			}
 			continue
 		}
 		kept = append(kept, b)
@@ -779,7 +888,11 @@ func (a *assembler) add(out rawStructure, firstPage int) {
 	}
 	for _, c := range out.Contexts {
 		blocks, _, _ := a.blocks(c.Blocks)
-		blocks = a.withoutSolutionRegions(blocks, "shared material "+strconv.Quote(c.Key))
+		for _, b := range c.Blocks {
+			if b.Kind != "region" {
+				a.noteQuestionLines(b.From, b.To)
+			}
+		}
 		key := normalKey(c.Key)
 		if _, exists := a.contexts[key]; !exists {
 			a.contexts[key] = blocks
@@ -787,7 +900,15 @@ func (a *assembler) add(out rawStructure, firstPage int) {
 	}
 	for _, raw := range out.Questions {
 		stem, first, last := a.blocks(raw.Stem)
-		stem = a.withoutSolutionRegions(a.fillGap(stem, raw, referenced), strings.TrimSpace(raw.Number))
+		stem = a.fillGap(stem, raw, referenced)
+		for _, b := range raw.Stem {
+			if b.Kind != "region" {
+				a.noteQuestionLines(b.From, b.To)
+			}
+		}
+		for _, c := range raw.Choices {
+			a.noteQuestionLines(c.From, c.To)
+		}
 		answer, aFirst, aLast := a.blocks(raw.Answer)
 		explanation, eFirst, eLast := a.blocks(raw.Explanation)
 		var choices []Choice
@@ -807,6 +928,10 @@ func (a *assembler) add(out rawStructure, firstPage int) {
 				joined = joined[len(m[0]):]
 			}
 			choice.Text = strings.TrimSpace(joined)
+			if c.Region == "" && slices.ContainsFunc(refs, a.garbled) {
+				choice.Blocks = a.cropLines(refs, true)
+				choice.Text = ""
+			}
 			if page, index, ok := parseRegion(c.Region); ok {
 				a.markRegion(page, index)
 				picture := Block{Kind: a.doc.Pages[page-1].Visuals[index].Kind, Page: page, Region: index}
@@ -1112,14 +1237,14 @@ func (a *assembler) correctNumbers() {
 
 var marksLine = regexp.MustCompile(`^(?i:(?:item\s+)?(?:weight|marks?|points?))\s*:?\s*\[?\(?(\d+(?:\.\d+)?)?\s*(?:marks?|pts?|points?)?\)?\]?$`)
 
-// fillMissingMarks reads marks the model left out from a printed line such as
+// fillMissingMarks reads marks the model left out, or got wrong, from a printed line such as
 // "Item Weight: 0.5" between the question's start and the next question. A
 // long worked solution can push that line into the next batch, where no
 // question claims it. It is used only when exactly one such line is found.
 func (a *assembler) fillMissingMarks() {
 	for i := range a.questions {
 		q := &a.questions[i]
-		if q.Marks != "" || q.start.page == 0 {
+		if q.start.page == 0 {
 			continue
 		}
 		var end lineRef
@@ -1155,7 +1280,12 @@ func (a *assembler) fillMissingMarks() {
 				break
 			}
 		}
-		if len(found) == 1 {
+		switch {
+		case len(found) != 1:
+		case q.Marks == "":
+			q.Marks = found[0]
+		case cleanMarks(q.Marks) != found[0] && strings.TrimSuffix(cleanMarks(q.Marks), ".0") != strings.TrimSuffix(found[0], ".0"):
+			a.issue(q.FirstPage, "warning", "Question %s: the paper prints %s marks; the model read %s. The printed value was used.", q.Number, found[0], q.Marks)
 			q.Marks = found[0]
 		}
 	}
@@ -1301,6 +1431,14 @@ func (a *assembler) finish() {
 		}
 		q.Blocks = append(append([]Block{}, blocks...), q.Blocks...)
 	}
+	// Worked-solution figures are known only once every batch has said
+	// where its questions are.
+	a.solution = a.solutionRegions()
+	warned := map[[2]int]bool{}
+	for i := range a.questions {
+		q := &a.questions[i]
+		q.Blocks = a.withoutSolutionRegions(q.Blocks, q.Number, warned)
+	}
 	for i := 1; i < len(a.questions); i++ {
 		q, before := &a.questions[i], a.questions[i-1]
 		if hasCrop(q.Blocks) || q.Topic != before.Topic || !refersToFigure.MatchString(blocksText(q.Blocks)) {
@@ -1360,6 +1498,7 @@ func (a *assembler) finish() {
 		if q.MultiSelect && len(q.Choices) > 0 {
 			a.issue(q.FirstPage, "info", "Question %s allows several correct options. ExamSim currently lets a student choose one.", q.Number)
 		}
+
 		if strings.TrimSpace(blocksText(q.Blocks)) == "" && !hasCrop(q.Blocks) {
 			a.issue(q.FirstPage, "critical", "Question %s has no prompt text. Check the original page.", q.Number)
 		}

@@ -457,3 +457,93 @@ func TestChoicePictureKeepsItsPlaceInTheText(t *testing.T) {
 		t.Fatalf("choice: %+v", c)
 	}
 }
+
+func TestGarbledTextFindsBrokenEquationFonts(t *testing.T) {
+	for text, want := range map[string]bool{
+		"the model is ℎ_{\"} (𝑥) = w_{#}𝑥_{#} + 𝑤_{$}𝑥_{$}.": true,
+		"𝑥^{(#)} = [1,1]^{+} , 𝛼_{#} = 1.0":                  true,
+		"where � are training points":                        true,
+		"𝑥^{(1)} = [1,1]^{T}":                                false,
+		"time spent on a website (𝑥₁)":                       false,
+		"MD(a,b) =|x_{a}−x_{b}|":                             false,
+		"Fill in [ 1 , 2 ]^{T}":                              false,
+	} {
+		if got := garbledText(text); got != want {
+			t.Errorf("garbledText(%q) = %v, want %v", text, got, want)
+		}
+	}
+}
+
+// A "Solution" heading starts a worked solution; it ends at the next line
+// the model placed in a question, whatever its numbering looks like.
+func TestSolutionEndsAtNextQuestionText(t *testing.T) {
+	doc := &extraction.Document{Pages: []extraction.Page{page(1,
+		line(10, "4A.", "Which", "is", "true?"),
+		line(30, "A.", "Yes"),
+		line(50, "Solution"),
+		line(200, "5B.", "You", "are", "given", "the", "following", "data", "set"),
+	)}}
+	doc.Pages[0].Visuals = []extraction.Visual{
+		{Kind: "figure", Box: extraction.Box{Left: 50, Top: 70, Right: 300, Bottom: 180}},
+		{Kind: "table", Box: extraction.Box{Left: 50, Top: 220, Right: 300, Bottom: 300}},
+	}
+	a := newAssembler(doc)
+	a.add(rawStructure{Questions: []rawQuestion{
+		{Number: "4A", Stem: []rawBlock{{Kind: "text", From: "1:1", To: "1:1"}},
+			Choices: []rawChoice{{Label: "A", From: "1:2", To: "1:2", Correct: "unknown"}}, Explanation: []rawBlock{{Kind: "region", Region: "1:R1"}}},
+		{Number: "5B", Stem: []rawBlock{{Kind: "text", From: "1:4", To: "1:4"}, {Kind: "region", Region: "1:R2"}, {Kind: "region", Region: "1:R1"}}},
+	}, Ignored: []rawRange{{From: "1:3", To: "1:3"}}}, 1)
+	a.finish()
+	var kept []int
+	for _, b := range a.questions[1].Blocks {
+		if b.Kind != "text" {
+			kept = append(kept, b.Region)
+		}
+	}
+	if len(kept) != 1 || kept[0] != 1 {
+		t.Fatalf("5B kept regions %v; want only the data table", kept)
+	}
+}
+
+// The PDF lists the page header after the solution, and the table touches
+// the sentence above it; the sentence still decides.
+func TestSolutionStateUsesLinePrintedAbove(t *testing.T) {
+	doc := &extraction.Document{Pages: []extraction.Page{
+		page(1, line(10, "6A.", "Which?"), line(30, "Solution"), line(50, "6A.", "B", "because")),
+		page(2,
+			line(60, "Consider", "the", "following", "dataset:"),
+			line(200, "7A.", "Which", "points?"),
+			line(10, "CS2109S", "Final", "Assessment"),
+		),
+	}}
+	doc.Pages[1].Visuals = []extraction.Visual{{Kind: "table", Box: extraction.Box{Left: 50, Top: 69, Right: 300, Bottom: 150}}}
+	a := newAssembler(doc)
+	a.add(rawStructure{
+		Questions: []rawQuestion{{Number: "6A", Stem: []rawBlock{{Kind: "text", From: "1:1", To: "1:1"}}, Explanation: []rawBlock{{Kind: "text", From: "1:3", To: "1:3"}}},
+			{Number: "7A", ContextKey: "Perceptron", Stem: []rawBlock{{Kind: "text", From: "2:2", To: "2:2"}}}},
+		Contexts: []rawContext{{Key: "Perceptron", Blocks: []rawBlock{{Kind: "text", From: "2:1", To: "2:1"}, {Kind: "region", Region: "2:R1"}}}},
+		Ignored:  []rawRange{{From: "1:2", To: "1:2"}, {From: "2:3", To: "2:3"}},
+	}, 1)
+	a.finish()
+	if !hasCrop(a.questions[1].Blocks) {
+		t.Fatalf("7A lost its data table: %+v", a.questions[1].Blocks)
+	}
+}
+
+func TestPrintedMarksOverrideTheModel(t *testing.T) {
+	doc := sampleDoc()
+	out := rawStructure{
+		Questions: []rawQuestion{
+			{Number: "1", Stem: []rawBlock{{Kind: "text", From: "1:2", To: "1:3"}}, Marks: "4",
+				Choices: []rawChoice{{Label: "A", From: "1:4", To: "1:4", Correct: "unknown"}, {Label: "B", From: "1:5", To: "1:5", Correct: "unknown"}, {Label: "C", From: "2:1", To: "2:1", Correct: "unknown"}}},
+			{Number: "2", Stem: []rawBlock{{Kind: "text", From: "2:5", To: "2:5"}}, Marks: "1"},
+		},
+		Ignored: []rawRange{{From: "1:1", To: "1:1"}, {From: "2:2", To: "2:4"}, {From: "2:6", To: "2:6"}},
+	}
+	a := newAssembler(doc)
+	a.add(out, 1)
+	a.finish()
+	if got := a.questions[0].Marks; got != "2.0" {
+		t.Fatalf("marks = %q, want the printed 2.0", got)
+	}
+}

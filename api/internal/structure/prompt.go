@@ -31,6 +31,7 @@ Report every question in reading order:
 
 Put in "ignored" every line that is not question content: page headers and footers, page numbers, separators, instructions to candidates, labels such as "Question #: 4", "Notes:" or "Item Weight: 2.0" once their information is captured, section or group title lines once captured in topic, bullet symbols on their own line, and leftover blank answer prompts. Put regions that are decoration (logos, borders) or only empty lines or boxes for students to write answers on in "ignored_regions".
 
+Some equation fonts break the PDF's text layer, so a line marked "[text layer garbled; read this line from the image]" shows wrong symbols. Read its meaning from the page image and place it like any other line; students are shown it as printed.
 Every line of your batch should end up in exactly one place: a stem, choice, answer, explanation, context, ignored or earlier. Submit the result by calling ` + toolName + ` once.`
 
 func rangeSchema() map[string]any {
