@@ -9,7 +9,12 @@ Add an entry when a branch is ready for review. Record the contributor, the bran
 - After the hybrid extractor, page images and numbered text lines go to a language model in batches of six pages. The model points at line and region IDs; it never retypes text. Code checks every answer, retries with the problems listed, and moves a batch that fails twice to a stronger model.
 - Added general figure detection for drawings, diagrams, graphs and pictures. Equations whose layout the text lost are shown as crops of the original lines.
 - Correct options are taken from tick marks, inline answers in solution papers are blanked and stored as model answers, and explanations and marks are saved. Figures from worked solutions are kept away from other questions.
-- Teammates should verify: upload a paper with `EXAMSIM_LLM_API_KEY` set, open **Review conversion**, check figures and flagged pages, and compare against `api/cmd/llmimport` on a paper from their faculty. See [How PDF import works](llm-import-pipeline.md).
+- Pictures are shown at their printed size next to the text, crops avoid neighbouring text, sub- and superscripts are formatted, and wrapped lines are joined into paragraphs.
+- Pictures embedded in the PDF are found at their exact position. Options can be pictures or contain one, and text and pictures keep their printed order.
+- Papers whose equation fonts garble the text layer (such as Word's Cambria Math) show their maths as printed. A worked solution now ends at the next line the model placed in a question, so lettered numbering such as "5A." works.
+- Students can answer multiple-select questions with tick boxes; such questions score only when exactly the right options are picked. Reviewers can switch the mode per question.
+- The structure package is split into one file per job (see the code map in the guide).
+- Teammates should verify: upload a paper with `EXAMSIM_LLM_API_KEY` set, open **Review conversion**, check figures, picture options, multiple-select questions and flagged pages, and compare against `api/cmd/llmimport` on a paper from their faculty. See [How PDF import works](llm-import-pipeline.md).
 
 ## Hybrid PDF import experiment
 

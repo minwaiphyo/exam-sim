@@ -6,7 +6,7 @@ ExamSim is a planned web app that turns university past-year and practice papers
 
 1. **Import a paper.** Upload a question paper, an answer document, or a combined PDF. ExamSim extracts text and uses optical character recognition (OCR) for scanned pages.
 2. **Check and configure it.** Correct extracted questions, answer choices, and solutions before saving the exam. Set the time limit, navigation rules, and permitted tools.
-3. **Take the exam.** Answer multiple-choice and short-answer questions in a timed session with autosave and visible save and connection status. The exam submits when time expires.
+3. **Take the exam.** Answer multiple-choice (one or several answers) and short-answer questions in a timed session with autosave and visible save and connection status. The exam submits when time expires.
 4. **Review the attempt.** See submitted answers, available solutions and their sources, and time spent per question. See a score where the answer key supports scoring.
 
 ## What Makes It Useful

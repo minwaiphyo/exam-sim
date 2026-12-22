@@ -47,10 +47,7 @@ func (a localAuth) registerImportRoutes(mux *http.ServeMux, dir string) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	structurer, err := structure.FromEnv(os.Getenv)
-	if err != nil {
-		return err
-	}
+	structurer := structure.FromEnv(os.Getenv)
 	if structurer != nil {
 		log.Printf("PDF import uses the %s structure model", structurer.Model.Name())
 	}

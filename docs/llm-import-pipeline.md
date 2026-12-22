@@ -71,7 +71,11 @@ The app reads the exact words from the PDF itself. A language model then works o
      limits, matrices, code) are shown as a picture of the original
      lines. Lines with only sub- and superscripts stay as text.
    - Shared material, such as a scenario or data table used by several
-     questions, is attached to every question that needs it.
+     questions, is attached to every question that needs it. If a batch
+     names it differently, the question gets its section's material.
+   - Answers printed apart from their questions, as in an "Answers"
+     section ("2B. a, c, d, e") or an answer key at the end, are matched
+     to the question by its number, even when they are in a later batch.
    - Figures printed under "Notes:" or "Solution:" are never attached to
      a question, because they can reveal its answer. The solution ends at
      the next line the model placed in a question, so it works whatever
@@ -91,6 +95,7 @@ The app reads the exact words from the PDF itself. A language model then works o
 8. SAVE AS A DRAFT -> YOU REVIEW -> PUBLISH
 
 9. SHOW IT TO STUDENTS
+   Multiple-select questions show tick boxes; the rest show one choice.
    Text shows x_{a} and x^{2} as real sub- and superscripts.
    Crops are served at 3 pixels per PDF point and shown at their
    printed size next to the text (taking 11pt as the paper's body
@@ -99,6 +104,16 @@ The app reads the exact words from the PDF itself. A language model then works o
    small pasted symbol (such as ŷ) sits inside its sentence.
    Picture backgrounds blend with the colour behind them.
 ```
+
+## Question types
+
+| Type | When | What students do |
+| --- | --- | --- |
+| Multiple choice, one answer | The paper prints lettered options | Pick one option |
+| Multiple choice, several answers | The wording allows several ("select all that apply", "one or more", "statement(s) is/are"), or the solution ticks more than one option | Tick every option that applies |
+| Short answer | No options | Type an answer |
+
+A multiple-select question counts as correct only when the student picks exactly the right options; there is no partial credit yet. In the review screen, "Students can select several options" switches a question between one answer and several. The mode is stored in the question's content as `"selection": "multiple"`, and an answer stores the chosen option ids joined by commas.
 
 ## Why the model points instead of typing
 
@@ -124,9 +139,16 @@ Haiku costs $0.10 per million input tokens and $0.50 per million output tokens. 
 
 ## Accuracy
 
-On the same paper, scored by `api/cmd/llmimport` against a reviewed answer file (`.local/llm-benchmark/gold.json`, not committed):
+Four CS2109S papers have been tested:
 
-Five runs on 21 December 2026. The repairs below were added between them:
+| Paper | Format | Result |
+| --- | --- | --- |
+| AY24/25 Sem 1 midterm, with solutions (42 pages, 58 questions) | Examplify export, ticks mark answers | Scored against a reviewed answer file: 58 of 58 on every check in the latest runs |
+| AY24/25 Sem 1 final, no solutions (40 pages, 39 questions) | Examplify export, formulas and options pasted as images | All 39 questions, every picture option attached |
+| AY24/25 Sem 2 final, with solutions (34 pages, 35 questions) | Word, Cambria Math equations, "1A"-style numbering | All 35 questions, all tables and diagrams; garbled maths shown as printed |
+| AY25/26 Sem 1 final, with solutions (32 pages, 35 questions) | Word, lowercase a-g options, answers in "Answers" sections after each part, fill-in blanks | All 35 questions, every answer from the "Answers" sections, every shared scenario (after the answer-key and section repairs) |
+
+The midterm is scored by `api/cmd/llmimport` against `.local/llm-benchmark/gold.json` (not committed). Five runs on 21 December 2026, with the repairs below added between them:
 
 | Check | Result per run |
 | --- | --- |
@@ -148,6 +170,27 @@ The model gives slightly different results each run, so the code checks and repa
 
 Earlier runs, before these repairs, sometimes lost, doubled or misnumbered questions where batches met. The numbering checks flagged every such case as critical, so none could be published unnoticed.
 
+## Where the code is
+
+| File | Job |
+| --- | --- |
+| `api/internal/extraction/line_text.go` | A line's text, with sub- and superscripts written as `x_{a}` and `x^{2}` |
+| `api/internal/extraction/figures.go` | Rendering pages, finding embedded pictures and drawn figures, outlining them for the model |
+| `api/internal/structure/pipeline.go` | Splitting the paper into batches, building each request, retrying and escalating |
+| `api/internal/structure/prompt.go` | The model's instructions and the JSON format it must answer in |
+| `api/internal/structure/check.go` | Rejecting an answer with ids that do not exist or too many lines left out |
+| `api/internal/structure/assemble.go` | Turning checked answers into questions: copying text, crops and options |
+| `api/internal/structure/finish.go` | Whole-paper repairs (numbers, marks, solution figures, leaks) and review flags |
+| `api/internal/structure/text.go` | Joining wrapped lines, spotting garbled maths, tidying answers |
+| `api/internal/structure/patterns.go` | Every label the code recognises on a page; the first place to look for a new paper format |
+| `api/internal/structure/anthropic.go`, `model.go`, `config.go` | The provider call, the `Model` interface and the `EXAMSIM_LLM_*` settings |
+| `api/structured_import.go` | Saving the result as a draft |
+| `api/choice_selection.go` | One-answer or several-answer questions and how a multiple-select answer is stored |
+| `api/cmd/llmimport` | The benchmark tool |
+| `web/src/components/QuestionRenderer.tsx`, `SourceCrop.tsx`, `RichText.tsx` | Showing questions, crops and sub- and superscripts to students |
+
+Each repair in `finish.go` exists because a real paper failed without it; the tests in `pipeline_test.go` name the case each one covers.
+
 ## Settings
 
 Set these in `.env`. Without an API key the importer uses the old rule-based parser.
@@ -159,6 +202,7 @@ Set these in `.env`. Without an API key the importer uses the old rule-based par
 | `EXAMSIM_LLM_MODEL` | `claude-haiku-5-5` | Model for every batch |
 | `EXAMSIM_LLM_FALLBACK_MODEL` | `claude-sonnet-5-5` | Model for a batch that failed twice; `none` turns it off |
 | `EXAMSIM_LLM_EFFORT` | `low` | Reasoning effort |
+| `EXAMSIM_LLM_PARALLEL` | `3` | Batches sent at once. Set `1` if the provider refuses requests while others are running |
 | `EXAMSIM_LLM_ZDR` | off | `true` asks Command Code to use zero-data-retention providers only |
 
 After changing these, run `docker compose up -d api`.
@@ -170,22 +214,26 @@ After changing these, run `docker compose up -d api`.
 
 ## Testing a paper
 
+Put the PDF in `.local/llm-benchmark/` (git-ignored), then run from the repository root:
+
 ```sh
-docker compose run --rm --no-deps -e EXAMSIM_LLM_API_KEY \
-  -v "$PWD/.local/llm-benchmark:/bench" --entrypoint go api \
-  run ./cmd/llmimport -pdf /bench/paper.pdf -gold /bench/gold.json
+docker compose run --rm -T -v "$PWD/.local/llm-benchmark:/bench" api \
+  go run ./cmd/llmimport -pdf /bench/paper.pdf -gold /bench/gold.json
 ```
 
-`-figures /bench/figures` writes each page with its detected regions outlined, without calling the model. `-limit 6` uses only the first pages.
+The API key comes from `.env` through `compose.yaml`. The tool prints every question as students would see it, the review flags, the cost, and with `-gold` a score against a reviewed answer file.
+
+`-figures /bench/figures` writes each page with its detected regions outlined, and each region as a crop image, without calling the model. `-limit 6` uses only the first pages.
 
 ## Known limits
 
-- **Multiple-select questions:** a question is multiple-select when it says so ("select all that apply", "is/are", "statement(s)") or several options are marked correct. Students then tick several options, and the question counts as correct only when they pick exactly the right ones; there is no partial credit yet. A reviewer can switch any question between one answer and several in the review screen.
+- **Answer format not enforced by the provider:** on 22 December 2026, Command Code stopped enforcing the tool's strict JSON format: a test call returned a field the format forbids and left out one it requires. Haiku then sometimes leaves out whole parts of its answer, so more batches are retried or sent to Sonnet. A midterm run that day cost $0.19 instead of $0.05, and one batch failed all three tries, which sends the paper to the rule-based parser. Anthropic's own API documents strict tool use as enforced, so pointing `EXAMSIM_LLM_BASE_URL` at it should avoid this; it has not been tested here yet.
+- **No partial credit:** a multiple-select question scores only when every correct option, and nothing else, is ticked.
 - **Explanations:** the review screen shows explanations as text only. A worked-solution figure is noted but not shown.
 - **Questions longer than one batch plus one page:** the marks line can fall outside every batch. The code reads it from the page when exactly one "Item Weight" or "Marks" line sits between the question and the next one.
 - **Sub- and superscripts glued into one word:** when the PDF stores a subscript inside a word, as in "RMD" for MD with a subscript R, the text cannot show it. The model usually shows such formulas as a picture.
 - **Edited text:** the review screen shows the x_{a} notation as typed; students see it formatted. Editing the text of an option that has a picture between its words does not change what students see.
 - **Several blanks in one question:** a question such as "fill in [ 1 , 2 , 3 ]" is stored as one short answer with one answer box.
-- **Provider limits:** if the key is rejected or the plan's usage limit is reached, the import stops calling the model and uses the rule-based parser.
+- **Provider limits:** if the key is rejected, the plan's usage limit is reached or the balance runs out (Command Code reports this as a 400 saying "insufficient credits"), the import stops calling the model and uses the rule-based parser.
 - **Privacy:** page images and text are sent to the model provider. Set `EXAMSIM_LLM_ZDR=true` to limit where they go.
-- **Testing so far:** three papers, from one course: the CS2109S midterm with solutions and the final without (both Examplify exports), and a Semester 2 final with solutions made in Word, with Cambria Math equations and "1A"-style numbering. Scanned papers, two-column layouts, other languages and other faculties still need test papers.
+- **Testing so far:** four papers, from one course: the CS2109S midterm with solutions and the final without (both Examplify exports), and two finals with solutions made in Word, with Cambria Math equations, "1A"-style numbering and separate answer sections. Scanned papers, two-column layouts, other languages and other faculties still need test papers.

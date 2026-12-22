@@ -1,7 +1,6 @@
 package structure
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 )
@@ -14,10 +13,10 @@ const (
 
 // FromEnv builds the pipeline from EXAMSIM_LLM_* settings. It returns nil
 // without an API key, which keeps the basic rule-based importer.
-func FromEnv(getenv func(string) string) (*Pipeline, error) {
+func FromEnv(getenv func(string) string) *Pipeline {
 	key := strings.TrimSpace(getenv("EXAMSIM_LLM_API_KEY"))
 	if key == "" {
-		return nil, nil
+		return nil
 	}
 	base := strings.TrimSpace(getenv("EXAMSIM_LLM_BASE_URL"))
 	if base == "" {
@@ -37,24 +36,11 @@ func FromEnv(getenv func(string) string) (*Pipeline, error) {
 		}
 	}
 	p := &Pipeline{Model: NewMessagesModel(cfg)}
+	p.Parallel, _ = strconv.Atoi(getenv("EXAMSIM_LLM_PARALLEL"))
 	if fallback := setting("EXAMSIM_LLM_FALLBACK_MODEL", DefaultFallbackModel); fallback != "none" && fallback != cfg.Model {
 		fb := cfg
 		fb.Model = fallback
 		p.Fallback = NewMessagesModel(fb)
 	}
-	if v := getenv("EXAMSIM_LLM_PAGES_PER_CALL"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > 20 {
-			return nil, fmt.Errorf("EXAMSIM_LLM_PAGES_PER_CALL must be between 1 and 20")
-		}
-		p.PagesPerCall = n
-	}
-	if v := getenv("EXAMSIM_LLM_IMAGE_PIXELS"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 600 || n > 2400 {
-			return nil, fmt.Errorf("EXAMSIM_LLM_IMAGE_PIXELS must be between 600 and 2400")
-		}
-		p.ImagePixels = n
-	}
-	return p, nil
+	return p
 }

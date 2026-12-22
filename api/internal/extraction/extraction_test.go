@@ -30,6 +30,20 @@ func TestReconcileProseAndPreserveCurrency(t *testing.T) {
 	}
 }
 
+func TestReconcileIgnoresWordGluedToNeighbour(t *testing.T) {
+	conf := 94.0
+	token := func(text, source string, x float64) Token {
+		return Token{Reading: Reading{Text: text, Source: source, Confidence: &conf}, Box: Box{x, 10, x + 20, 20}}
+	}
+	native := []Line{{Box: Box{0, 10, 80, 20}, Tokens: []Token{token("a.", "native", 0), token("A", "native", 25), token("neural", "native", 50)}}}
+	ocr := []Line{{Box: Box{0, 10, 80, 20}, Tokens: []Token{token("a.", "tesseract", 0), token("Aneural", "tesseract", 50)}}}
+	page := Page{Number: 1, Lines: native}
+	reconcile(&page, pageEvidence{matches: matchTokens(native, ocr)}, map[string]map[string]int{"neural": {"aneural": 6}}, DefaultConfidencePolicy().MinCorrection)
+	if got, want := page.Text(), "a. A neural"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
 func TestSlashCorrectionDistinguishesProseAndFormula(t *testing.T) {
 	confidence := 99.0
 	for _, entry := range []struct {

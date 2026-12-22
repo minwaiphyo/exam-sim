@@ -134,26 +134,32 @@ func saveStructuredQuestion(ctx context.Context, q *dbgen.Queries, job dbgen.Imp
 	if question.MultiSelect {
 		content.Selection = "multiple"
 	}
-	crop := func(b structure.Block) (importContentBlock, error) {
-		page := converted.Pages[b.Page-1]
-		box, err := json.Marshal(sourceGeometry{Width: page.Width, Height: page.Height, Box: page.Visuals[b.Region].Box})
-		if err != nil {
-			return importContentBlock{}, err
+	// stored turns blocks into stored content: text as it is, and each
+	// picture as a crop source with its printed size in points.
+	stored := func(blocks []structure.Block) ([]importContentBlock, error) {
+		var out []importContentBlock
+		for _, b := range blocks {
+			if b.Kind == "text" {
+				out = append(out, importContentBlock{Type: "text", Text: b.Text})
+				continue
+			}
+			page := converted.Pages[b.Page-1]
+			area := page.Visuals[b.Region].Box
+			box, err := json.Marshal(sourceGeometry{Width: page.Width, Height: page.Height, Box: area})
+			if err != nil {
+				return nil, err
+			}
+			sourceID, err := q.AddCropQuestionSource(ctx, dbgen.AddCropQuestionSourceParams{ExamID: job.ExamID, QuestionID: id, DocumentID: doc.ID, PageNumber: int32(b.Page), BoundingBox: box})
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, importContentBlock{Type: b.Kind, SourceID: sourceID.String(),
+				Width: math.Round((area.Right-area.Left)*10) / 10, Height: math.Round((area.Bottom-area.Top)*10) / 10})
 		}
-		sourceID, err := q.AddCropQuestionSource(ctx, dbgen.AddCropQuestionSourceParams{ExamID: job.ExamID, QuestionID: id, DocumentID: doc.ID, PageNumber: int32(b.Page), BoundingBox: box})
-		area := page.Visuals[b.Region].Box
-		return importContentBlock{Type: b.Kind, SourceID: sourceID.String(), Width: math.Round((area.Right-area.Left)*10) / 10, Height: math.Round((area.Bottom-area.Top)*10) / 10}, err
+		return out, nil
 	}
-	for _, b := range question.Blocks {
-		if b.Kind == "text" {
-			content.Blocks = append(content.Blocks, importContentBlock{Type: "text", Text: b.Text})
-			continue
-		}
-		block, err := crop(b)
-		if err != nil {
-			return err
-		}
-		content.Blocks = append(content.Blocks, block)
+	if content.Blocks, err = stored(question.Blocks); err != nil {
+		return err
 	}
 	choices := normalisedChoices(question.Choices)
 	for i, choice := range choices {
@@ -161,16 +167,8 @@ func saveStructuredQuestion(ctx context.Context, q *dbgen.Queries, job dbgen.Imp
 			continue
 		}
 		picture := importChoiceContent{PictureOnly: strings.TrimSpace(question.Choices[i].Text) == ""}
-		for _, b := range choice.Blocks {
-			if b.Kind == "text" {
-				picture.Blocks = append(picture.Blocks, importContentBlock{Type: "text", Text: b.Text})
-				continue
-			}
-			block, err := crop(b)
-			if err != nil {
-				return err
-			}
-			picture.Blocks = append(picture.Blocks, block)
+		if picture.Blocks, err = stored(choice.Blocks); err != nil {
+			return err
 		}
 		if content.Choices == nil {
 			content.Choices = map[string]importChoiceContent{}

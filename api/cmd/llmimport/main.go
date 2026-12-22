@@ -66,10 +66,7 @@ func run(pdf, goldPath, outPath, figureDir, model string, limit int) error {
 	if model != "" {
 		os.Setenv("EXAMSIM_LLM_MODEL", model)
 	}
-	pipeline, err := structure.FromEnv(os.Getenv)
-	if err != nil {
-		return err
-	}
+	pipeline := structure.FromEnv(os.Getenv)
 	if pipeline == nil {
 		return fmt.Errorf("set EXAMSIM_LLM_API_KEY")
 	}

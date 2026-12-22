@@ -91,13 +91,32 @@ func (m *messagesModel) Call(ctx context.Context, req Request) (Reply, error) {
 		callOpts = append(callOpts, option.WithHeader(m.cfg.SessionHeader, req.SessionID))
 	}
 	resp, err := m.client.Messages.New(ctx, params, callOpts...)
+	// Command Code holds back credit for requests still running and refuses
+	// new ones while that hold is too large, asking the caller to wait.
+	for _, wait := range []time.Duration{10 * time.Second, 30 * time.Second} {
+		var apiErr *anthropic.Error
+		if !errors.As(err, &apiErr) || !strings.Contains(apiErr.RawJSON(), "other requests are still running") {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return Reply{}, ctx.Err()
+		case <-time.After(wait):
+		}
+		resp, err = m.client.Messages.New(ctx, params, callOpts...)
+	}
 	if err != nil {
 		var apiErr *anthropic.Error
 		if errors.As(err, &apiErr) {
-			if apiErr.StatusCode == 401 || apiErr.StatusCode == 403 || apiErr.StatusCode == 429 {
+			outOfCredit := apiErr.StatusCode == 402 || strings.Contains(apiErr.RawJSON(), "insufficient credits")
+			if apiErr.StatusCode == 401 || apiErr.StatusCode == 403 || apiErr.StatusCode == 429 || outOfCredit {
 				return Reply{}, fmt.Errorf("%w: status %d", ErrUnavailable, apiErr.StatusCode)
 			}
-			return Reply{}, fmt.Errorf("model request failed with status %d", apiErr.StatusCode)
+			detail := apiErr.RawJSON()
+			if len(detail) > 300 {
+				detail = detail[:300]
+			}
+			return Reply{}, fmt.Errorf("model request failed with status %d: %s", apiErr.StatusCode, detail)
 		}
 		return Reply{}, err
 	}
@@ -127,13 +146,12 @@ var prices = map[string][2]float64{
 	"claude-haiku-5-5":  {0.10, 0.50},
 	"claude-sonnet-5-5": {2, 10},
 	"claude-opus-5-5":   {4, 20},
-	"claude-sonnet-4-6": {3, 15},
 }
 
 // EstimateCost prices a call. Unknown models return 0. Cache reads are
 // estimated at a tenth of the input price and cache writes at 1.25 times.
 func EstimateCost(model string, u Usage) float64 {
-	price, ok := prices[strings.TrimPrefix(model, "anthropic/")]
+	price, ok := prices[model]
 	if !ok {
 		return 0
 	}

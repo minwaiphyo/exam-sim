@@ -29,10 +29,12 @@ Report every question in reading order:
 - continues_previous: true only for an item at the very start of these pages that continues a question begun on an earlier page you were not shown; leave its number "" and put the continuing lines in its stem, choices, answer or explanation.
 - concerns: a short note if you are unsure about anything in the question, otherwise "".
 
+Some papers print answers apart from their questions, in an "Answers" section or an answer key. When your pages print the answer to a question whose text is on an earlier page than your batch, put it in "answer_keys", not in "questions": the printed number, the correct option labels for a multiple-choice question ("b, c"; otherwise ""), and the blocks with the answer and with the explanation. When the question is on your pages, give its answer with the question.
+
 Put in "ignored" every line that is not question content: page headers and footers, page numbers, separators, instructions to candidates, labels such as "Question #: 4", "Notes:" or "Item Weight: 2.0" once their information is captured, section or group title lines once captured in topic, bullet symbols on their own line, and leftover blank answer prompts. Put regions that are decoration (logos, borders) or only empty lines or boxes for students to write answers on in "ignored_regions".
 
 Some equation fonts break the PDF's text layer, so a line marked "[text layer garbled; read this line from the image]" shows wrong symbols. Read its meaning from the page image and place it like any other line; students are shown it as printed.
-Every line of your batch should end up in exactly one place: a stem, choice, answer, explanation, context, ignored or earlier. Submit the result by calling ` + toolName + ` once.`
+Every line of your batch should end up in exactly one place: a stem, choice, answer, explanation, context, answer key, ignored or earlier. Submit the result by calling ` + toolName + ` once.`
 
 func rangeSchema() map[string]any {
 	return map[string]any{
@@ -114,11 +116,20 @@ func structureTool() Tool {
 						"properties":           map[string]any{"key": str, "blocks": blockListSchema()},
 					},
 				},
+				"answer_keys": map[string]any{
+					"type": "array",
+					"items": map[string]any{
+						"type":                 "object",
+						"additionalProperties": false,
+						"required":             []string{"number", "correct", "answer", "explanation"},
+						"properties":           map[string]any{"number": str, "correct": str, "answer": blockListSchema(), "explanation": blockListSchema()},
+					},
+				},
 				"ignored":         map[string]any{"type": "array", "items": rangeSchema()},
 				"earlier":         map[string]any{"type": "array", "items": rangeSchema()},
 				"ignored_regions": map[string]any{"type": "array", "items": str},
 			},
-			"required": []string{"questions", "contexts", "ignored", "earlier", "ignored_regions"},
+			"required": []string{"questions", "contexts", "answer_keys", "ignored", "earlier", "ignored_regions"},
 		},
 	}
 }
@@ -163,10 +174,20 @@ type rawContext struct {
 	Blocks []rawBlock `json:"blocks"`
 }
 
+// rawAnswerKey is an answer printed apart from its question, on a later
+// batch's pages.
+type rawAnswerKey struct {
+	Number      string     `json:"number"`
+	Correct     string     `json:"correct"`
+	Answer      []rawBlock `json:"answer"`
+	Explanation []rawBlock `json:"explanation"`
+}
+
 type rawStructure struct {
-	Questions      []rawQuestion `json:"questions"`
-	Contexts       []rawContext  `json:"contexts"`
-	Ignored        []rawRange    `json:"ignored"`
-	Earlier        []rawRange    `json:"earlier"`
-	IgnoredRegions []string      `json:"ignored_regions"`
+	Questions      []rawQuestion  `json:"questions"`
+	Contexts       []rawContext   `json:"contexts"`
+	AnswerKeys     []rawAnswerKey `json:"answer_keys"`
+	Ignored        []rawRange     `json:"ignored"`
+	Earlier        []rawRange     `json:"earlier"`
+	IgnoredRegions []string       `json:"ignored_regions"`
 }

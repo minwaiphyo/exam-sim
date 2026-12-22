@@ -3,7 +3,7 @@ import { RichText } from './RichText'
 import { SourceCrop, isSymbol } from './SourceCrop'
 import { isMultipleSelect, selectedIds, toggleChoice } from '../exam/choices'
 import type { Solution } from '../exam/attemptApi'
-import type { Question, QuestionBlock, Response } from '../exam/types'
+import type { Choice, Question, QuestionBlock, Response } from '../exam/types'
 
 // paragraphs groups a question's blocks for display: a small pasted symbol
 // joins the text around it in one paragraph, and other pictures stand alone.
@@ -27,6 +27,24 @@ function paragraphs(blocks: QuestionBlock[]) {
   return groups
 }
 
+// optionBlocks lists what an option shows, in order. An option whose
+// picture sits between its words already holds that text in its blocks;
+// otherwise its text comes first, unless it is only a picture.
+function optionBlocks(choice: Choice): QuestionBlock[] {
+  const blocks = choice.blocks ?? []
+  if (blocks.some((block) => block.type === 'text') || choice.pictureOnly) return blocks
+  return [{ type: 'text', text: choice.text }, ...blocks]
+}
+
+// InlineBlocks shows text and small pasted pictures in one run, as printed.
+function InlineBlocks({ blocks, cropURL }: { blocks: QuestionBlock[]; cropURL: (sourceId: string) => string }) {
+  return <>{blocks.map((block, i) => block.type === 'text' ? (
+    <span key={i}>{i > 0 ? ' ' : ''}<RichText text={block.text ?? ''} />{i < blocks.length - 1 ? ' ' : ''}</span>
+  ) : (
+    <SourceCrop key={i} block={block} layout={isSymbol(block) ? 'symbol' : 'inline'} src={cropURL(block.sourceId ?? '')} />
+  ))}</>
+}
+
 export function QuestionRenderer({
   question,
   attemptId,
@@ -44,6 +62,7 @@ export function QuestionRenderer({
 }) {
   const correctOptions = question.choices?.filter((choice) => solution?.correctChoiceIds.includes(choice.id)) ?? []
   const value = response?.value ?? ''
+  const cropURL = (sourceId: string) => '/api/attempts/' + attemptId + '/crops/' + sourceId
   const multiple = isMultipleSelect(question)
   const chosen = selectedIds(value)
   return (
@@ -60,16 +79,10 @@ export function QuestionRenderer({
         {question.blocks?.length && attemptId ? (
           <div id="question-prompt">
             {paragraphs(question.blocks).map((group, index) => group.length === 1 && group[0].type !== 'text' && !isSymbol(group[0]) ? (
-              <SourceCrop key={index} block={group[0]}
-                src={'/api/attempts/' + attemptId + '/crops/' + group[0].sourceId} />
+              <SourceCrop key={index} block={group[0]} src={cropURL(group[0].sourceId ?? '')} />
             ) : (
               <p key={index} style={{ whiteSpace: 'pre-wrap' }}>
-                {group.map((block, i) => block.type === 'text' ? (
-                  <span key={i}>{i > 0 ? ' ' : ''}<RichText text={block.text ?? ''} />{i < group.length - 1 ? ' ' : ''}</span>
-                ) : (
-                  <SourceCrop key={i} block={block} layout="symbol"
-                    src={'/api/attempts/' + attemptId + '/crops/' + block.sourceId} />
-                ))}
+                <InlineBlocks blocks={group} cropURL={cropURL} />
               </p>
             ))}
           </div>
@@ -120,23 +133,9 @@ export function QuestionRenderer({
                     {(choice.label ?? choice.id.toUpperCase())}
                   </span>
                   <span className="choice-text">
-                    {attemptId && choice.blocks?.some((block) => block.type === 'text') ? (
-                      // The option's picture sits between its words, as printed.
-                      choice.blocks.map((block, i) => block.type === 'text' ? (
-                        <span key={i}>{i > 0 ? ' ' : ''}<RichText text={block.text ?? ''} />{i < choice.blocks!.length - 1 ? ' ' : ''}</span>
-                      ) : (
-                        <SourceCrop key={i} block={block} layout={isSymbol(block) ? 'symbol' : 'inline'}
-                          src={'/api/attempts/' + attemptId + '/crops/' + block.sourceId} />
-                      ))
-                    ) : (
-                      <>
-                        {!choice.pictureOnly && <RichText text={choice.text} />}
-                        {attemptId && choice.blocks?.map((block) => (
-                          <SourceCrop key={block.sourceId} block={block} layout={isSymbol(block) ? 'symbol' : 'inline'}
-                            src={'/api/attempts/' + attemptId + '/crops/' + block.sourceId} />
-                        ))}
-                      </>
-                    )}
+                    {attemptId && choice.blocks?.length
+                      ? <InlineBlocks blocks={optionBlocks(choice)} cropURL={cropURL} />
+                      : <RichText text={choice.text} />}
                   </span>
                   {marking && (
                     <span className={`choice-mark ${marking}`}>{markLabel}</span>

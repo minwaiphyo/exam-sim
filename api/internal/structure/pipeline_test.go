@@ -547,3 +547,84 @@ func TestPrintedMarksOverrideTheModel(t *testing.T) {
 		t.Fatalf("marks = %q, want the printed 2.0", got)
 	}
 }
+
+func TestStudentBlocksDropLowercaseWrappedOptionCopies(t *testing.T) {
+	q := Question{
+		Blocks: []Block{{Kind: "text", Text: "Which models fit? Select all that apply.\na. A single neuron.\nc. Two layers with identity in the first\nlayer and sigmoid in the second.\nd. None of the above.", Region: -1}},
+		Choices: []Choice{{Label: "A", Text: "A single neuron."}, {Label: "C", Text: "Two layers with identity in the first layer and sigmoid in the second."},
+			{Label: "D", Text: "None of the above."}},
+	}
+	if got := blocksText(studentBlocks(q)); got != "Which models fit? Select all that apply." {
+		t.Fatalf("student text = %q", got)
+	}
+}
+
+func TestAnswerKeyOnALaterBatchMarksTheQuestion(t *testing.T) {
+	doc := &extraction.Document{Version: "test", Pages: []extraction.Page{
+		page(1, line(10, "2B.", "Which", "fixes", "help?"), line(30, "a.", "More", "data"), line(50, "b.", "Less", "data"), line(70, "c.", "Regularise")),
+		page(2, line(10, "Answers"), line(30, "2B.", "a,", "c"), line(50, "More", "data", "reduces", "variance.")),
+	}}
+	a := newAssembler(doc)
+	a.add(rawStructure{Questions: []rawQuestion{{Number: "2B", Stem: []rawBlock{{Kind: "text", From: "1:1", To: "1:1"}},
+		Choices: []rawChoice{{Label: "a", From: "1:2", To: "1:2", Correct: "unknown"}, {Label: "b", From: "1:3", To: "1:3", Correct: "unknown"}, {Label: "c", From: "1:4", To: "1:4", Correct: "unknown"}}}}}, 1)
+	out := rawStructure{AnswerKeys: []rawAnswerKey{{Number: "2B", Correct: "a, c", Answer: []rawBlock{{Kind: "text", From: "2:2", To: "2:2"}},
+		Explanation: []rawBlock{{Kind: "text", From: "2:3", To: "2:3"}}}}, Ignored: []rawRange{{From: "2:1", To: "2:1"}}}
+	if problems := checkChunk(doc, []int{2}, out); len(problems) != 0 {
+		t.Fatalf("answer key rejected: %v", problems)
+	}
+	a.add(out, 2)
+	q := a.questions[0]
+	var correct []string
+	for _, c := range q.Choices {
+		if c.Correct != nil && *c.Correct {
+			correct = append(correct, c.Label)
+		}
+	}
+	if strings.Join(correct, ",") != "A,C" || q.Explanation != "More data reduces variance." {
+		t.Fatalf("correct = %v, explanation = %q", correct, q.Explanation)
+	}
+}
+
+func TestRepeatedQuestionKeepsTheLaterCopysAnswer(t *testing.T) {
+	doc := sampleDoc()
+	a := newAssembler(doc)
+	stem := []rawBlock{{Kind: "text", From: "1:2", To: "1:3"}}
+	a.add(rawStructure{Questions: []rawQuestion{{Number: "1", Stem: stem, Choices: []rawChoice{{Label: "A", From: "1:4", To: "1:4", Correct: "unknown"}}}}}, 1)
+	a.add(rawStructure{Questions: []rawQuestion{{Number: "1", Stem: stem, Choices: []rawChoice{{Label: "A", From: "1:4", To: "1:4", Correct: "yes"}}}}}, 2)
+	if c := a.questions[0].Choices[0].Correct; c == nil || !*c {
+		t.Fatalf("the later copy's answer was lost")
+	}
+}
+
+func TestUnknownContextKeyFallsBackToTheSection(t *testing.T) {
+	a := newAssembler(sampleDoc())
+	a.contexts["sensor data"] = []Block{{Kind: "text", Text: "Readings: 20.2, 55.7", Region: -1}}
+	a.questions = []Question{{Number: "10A", Topic: "Part 10"}, {Number: "10C", Topic: "Part 10"}}
+	a.pending = []pendingContext{{0, "sensor data"}, {1, "part 10 scenario"}}
+	a.attachContexts()
+	if got := blocksText(a.questions[1].Blocks); got != "Readings: 20.2, 55.7" {
+		t.Fatalf("10C blocks = %q", got)
+	}
+}
+
+func TestDecodeStructureReadsListsSentAsStrings(t *testing.T) {
+	out, err := decodeStructure([]byte(`{"questions": "[{\"number\": \"1\"}]", "ignored": []}`))
+	if err != nil || len(out.Questions) != 1 || out.Questions[0].Number != "1" {
+		t.Fatalf("out = %+v, err = %v", out, err)
+	}
+	if _, err := decodeStructure([]byte(`{"questions": "not json"}`)); err == nil {
+		t.Fatal("expected an error for a field that is not a list")
+	}
+}
+
+func TestPageNumbersAreLeftOutOfText(t *testing.T) {
+	doc := &extraction.Document{Version: "test", Pages: []extraction.Page{
+		page(1, line(700, "Which", "model", "fits"), line(780, "17")),
+		page(2, line(20, "all", "six", "points?")),
+	}}
+	a := newAssembler(doc)
+	stem, _, _ := a.blocks([]rawBlock{{Kind: "text", From: "1:1", To: "2:1"}})
+	if got := blocksText(stem); strings.Contains(got, "17") {
+		t.Fatalf("stem = %q", got)
+	}
+}

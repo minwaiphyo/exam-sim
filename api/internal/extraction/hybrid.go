@@ -132,7 +132,7 @@ func acquireOCR(ctx context.Context, read ocrReader, prefix string, page *Page, 
 	evidence.matches = matches
 	for _, m := range evidence.matches {
 		native := page.Lines[m.line].Tokens[m.token].Text
-		if evidenceForChange(native, m.ocr, policy.MinCorrection) {
+		if evidenceForChange(native, m.ocr, policy.MinCorrection) && !gluedToNeighbour(page.Lines[m.line], m.token, m.ocr.Text) {
 			key, value := wordKey(native), wordKey(m.ocr.Text)
 			if learned[key] == nil {
 				learned[key] = make(map[string]int)
@@ -188,6 +188,17 @@ func evidenceForChange(native string, ocr Token, threshold float64) bool {
 	return distance(old, fresh) <= 2
 }
 
+// gluedToNeighbour reports whether OCR read a word together with the word
+// printed beside it, such as "A neural" read as "Aneural". That is an OCR
+// spacing slip, not a correction of the PDF text.
+func gluedToNeighbour(line Line, i int, ocr string) bool {
+	fresh := wordKey(ocr)
+	if i > 0 && fresh == wordKey(line.Tokens[i-1].Text+line.Tokens[i].Text) {
+		return true
+	}
+	return i+1 < len(line.Tokens) && fresh == wordKey(line.Tokens[i].Text+line.Tokens[i+1].Text)
+}
+
 func lettersOnly(text string) bool {
 	return text != "" && strings.IndexFunc(text, func(r rune) bool { return !unicode.IsLetter(r) }) < 0
 }
@@ -208,7 +219,7 @@ func hasLearnedAnomaly(page Page, learned map[string]map[string]int) bool {
 func reconcile(page *Page, evidence pageEvidence, learned map[string]map[string]int, threshold float64) {
 	for _, m := range evidence.matches {
 		t := &page.Lines[m.line].Tokens[m.token]
-		if !evidenceForChange(t.Text, m.ocr, threshold) {
+		if !evidenceForChange(t.Text, m.ocr, threshold) || gluedToNeighbour(page.Lines[m.line], m.token, m.ocr.Text) {
 			continue
 		}
 		old, fresh := wordKey(t.Text), wordKey(m.ocr.Text)
