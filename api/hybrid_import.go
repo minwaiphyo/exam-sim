@@ -301,6 +301,9 @@ func saveHybridQuestion(ctx context.Context, q *dbgen.Queries, job dbgen.ImportJ
 		}
 	}
 	content := importQuestionContent{Version: 1, Number: question.Number}
+	if kind == "multiple_choice" && multipleSelectPhrase.MatchString(plain) {
+		content.Selection = "multiple"
+	}
 	var text []string
 	flush := func() {
 		if segment := strings.TrimSpace(strings.Join(text, "\n")); segment != "" {

@@ -1,6 +1,7 @@
 import { Icon } from './Icon'
 import { RichText } from './RichText'
 import { SourceCrop, isSymbol } from './SourceCrop'
+import { isMultipleSelect, selectedIds, toggleChoice } from '../exam/choices'
 import type { Solution } from '../exam/attemptApi'
 import type { Question, QuestionBlock, Response } from '../exam/types'
 
@@ -43,6 +44,8 @@ export function QuestionRenderer({
 }) {
   const correctOptions = question.choices?.filter((choice) => solution?.correctChoiceIds.includes(choice.id)) ?? []
   const value = response?.value ?? ''
+  const multiple = isMultipleSelect(question)
+  const chosen = selectedIds(value)
   return (
     <>
       <div className="question-copy">
@@ -75,25 +78,32 @@ export function QuestionRenderer({
       {question.type === 'multiple_choice' ? (
         <fieldset className="answer-list" disabled={review}>
           <legend>
-            {review ? 'Your submitted answer' : 'Select one answer.'}
+            {review
+              ? multiple ? 'Your submitted answers' : 'Your submitted answer'
+              : multiple ? 'Select all that apply.' : 'Select one answer.'}
           </legend>
           {question.choices!.map((choice) => {
-            const selected = value === choice.id
+            const selected = multiple ? chosen.includes(choice.id) : value === choice.id
             const eliminated = response?.eliminated.includes(choice.id)
+            // In review: right picks, right options not picked, and wrong picks.
+            const marking = review && solution?.correctChoiceIds.length
+              ? solution.correctChoiceIds.includes(choice.id) ? selected ? 'is-correct' : 'is-missed' : selected ? 'is-incorrect' : ''
+              : ''
+            const markLabel = { 'is-correct': 'Correct', 'is-missed': multiple ? 'Missed' : 'Correct answer', 'is-incorrect': 'Not correct', '': '' }[marking]
             return (
               <div
                 key={choice.id}
-                className={`answer-option ${selected ? 'selected' : ''} ${eliminated ? 'eliminated' : ''}`}
+                className={`answer-option ${multiple ? 'multiple' : ''} ${selected ? 'selected' : ''} ${eliminated ? 'eliminated' : ''} ${marking}`}
               >
                 <label>
                   <input
-                    type="radio"
+                    type={multiple ? 'checkbox' : 'radio'}
                     name={question.id}
                     value={choice.id}
                     checked={selected}
                     onChange={() =>
                       update({
-                        value: choice.id,
+                        value: multiple ? toggleChoice(question, value, choice.id) : choice.id,
                         eliminated:
                           response?.eliminated.filter(
                             (id) => id !== choice.id,
@@ -101,6 +111,11 @@ export function QuestionRenderer({
                       })
                     }
                   />
+                  {multiple && (
+                    <span className="choice-box" aria-hidden="true">
+                      {selected && <Icon name="check" size={14} />}
+                    </span>
+                  )}
                   <span className="choice-letter">
                     {(choice.label ?? choice.id.toUpperCase())}
                   </span>
@@ -123,7 +138,10 @@ export function QuestionRenderer({
                       </>
                     )}
                   </span>
-                  {selected && (
+                  {marking && (
+                    <span className={`choice-mark ${marking}`}>{markLabel}</span>
+                  )}
+                  {selected && !multiple && (
                     <span className="selected-check">
                       <Icon name="check" size={19} />
                     </span>
@@ -155,7 +173,7 @@ export function QuestionRenderer({
               className="text-button clear-answer"
               onClick={() => update({ value: '' })}
             >
-              Clear selection
+              {multiple && chosen.length > 1 ? 'Clear selections' : 'Clear selection'}
             </button>
           )}
           {review && !value && (
@@ -191,7 +209,7 @@ export function QuestionRenderer({
         <section className="solution-card" aria-label="Solution">
           <div className="eyebrow">
             {correctOptions.length
-              ? `CORRECT ANSWER: ${correctOptions.map((choice) => choice.label ?? choice.id.toUpperCase()).join(', ')}`
+              ? `${correctOptions.length > 1 ? 'CORRECT ANSWERS' : 'CORRECT ANSWER'}: ${correctOptions.map((choice) => choice.label ?? choice.id.toUpperCase()).join(', ')}`
               : solution?.modelAnswer || solution?.explanation ? 'SAMPLE RESPONSE' : 'ANSWER KEY UNAVAILABLE'}
           </div>
           {solution?.modelAnswer && <p><RichText text={solution.modelAnswer} /></p>}

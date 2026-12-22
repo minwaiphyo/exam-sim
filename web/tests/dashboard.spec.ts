@@ -53,6 +53,31 @@ test('uses the API to configure, start, save, resume, submit and review an attem
   await expect(page.getByRole('link', { name: /Review attempt from/ })).toBeVisible()
 })
 
+test('lets a student choose several options and marks them all-or-nothing', async ({ page }) => {
+  await mockDashboardApi(page, undefined, ['a', 'c'])
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Start assessment' }).click()
+  await expect(page.getByText('Select all that apply.')).toBeVisible()
+  await expect(page.getByText('Multiple choice · select all that apply')).toBeVisible()
+  await expect(page.getByRole('radio')).toHaveCount(0)
+  const options = page.getByRole('checkbox')
+  let saved = page.waitForResponse((response) => response.url().includes('/answers/') && response.ok())
+  await options.nth(2).check()
+  expect((await saved).request().postDataJSON().response.value).toBe('c')
+  saved = page.waitForResponse((response) => response.url().includes('/answers/') && response.ok())
+  await options.nth(0).check()
+  expect((await saved).request().postDataJSON().response.value).toBe('a,c')
+  await expect(options.nth(0)).toBeChecked()
+  await expect(options.nth(2)).toBeChecked()
+  await page.getByRole('button', { name: 'Exam Controls' }).click()
+  await page.getByRole('button', { name: 'Submit exam', exact: true }).click()
+  await page.getByRole('button', { name: 'Submit assessment', exact: true }).click()
+  await expect(page.getByText(/MCQ score 1\//)).toBeVisible()
+  await expect(page.getByText('CORRECT ANSWERS: A, C')).toBeVisible()
+  await expect(page.locator('.answer-option.is-correct')).toHaveCount(2)
+  await expect(page.locator('.answer-option.is-missed')).toHaveCount(0)
+})
+
 test('keeps publication blocked until the full source region is resolved', async ({ page }) => {
   const api = await mockDashboardApi(page, [
     { id: 'draft-q1', type: 'short_answer', prompt: 'First question', modelAnswer: '', choices: null, sourcePages: [1] },
@@ -151,6 +176,37 @@ test('uploads a PDF, displays backend progress and publishes corrected questions
   await expect(editor).not.toBeVisible()
   await expect(page.getByRole('main').getByRole('heading', { name: 'Uploaded practice paper' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Start assessment' })).toBeEnabled()
+})
+
+test('lets a reviewer allow several correct options before publishing', async ({ page }) => {
+  const api = await mockDashboardApi(page, [{
+    id: 'draft-q1', type: 'multiple_choice', prompt: 'Which statements are true?', modelAnswer: '',
+    choices: [
+      { id: 'c1', label: 'A', text: 'One', correct: true },
+      { id: 'c2', label: 'B', text: 'Two', correct: false },
+      { id: 'c3', label: 'C', text: 'Three', correct: false },
+    ],
+  }])
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Upload paper', exact: true }).click()
+  await page.locator('#paper-file').setInputFiles(path.resolve('public/mock/cs101-reference.pdf'))
+  await page.getByRole('button', { name: 'Upload & convert' }).click()
+  api.finishImport()
+  await page.getByRole('button', { name: 'Review conversion' }).click()
+  const editor = page.getByRole('dialog', { name: 'Review conversion' })
+  const correct = editor.getByLabel('Correct')
+  // One answer: marking C moves the mark from A.
+  await correct.nth(2).check()
+  await expect(correct.nth(0)).not.toBeChecked()
+  // Several answers: A and C stay marked together.
+  await editor.getByLabel('Students can select several options').check()
+  await correct.nth(0).check()
+  await expect(correct.nth(2)).toBeChecked()
+  const saved = page.waitForRequest((request) => request.method() === 'PUT' && request.url().endsWith('/draft'))
+  await editor.getByRole('button', { name: 'Publish for practice' }).click()
+  const [question] = (await saved).postDataJSON()
+  expect(question.selection).toBe('multiple')
+  expect(question.choices.map((choice: { correct: boolean }) => choice.correct)).toEqual([true, false, true])
 })
 
 test('retries a failed server conversion and rejects an invalid PDF', async ({ page }) => {

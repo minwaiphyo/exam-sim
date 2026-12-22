@@ -6,6 +6,7 @@ import {
   useState,
   type CSSProperties,
 } from 'react'
+import { isCorrectAnswer, isMultipleSelect } from '../exam/choices'
 import { Icon } from '../components/Icon'
 import { Brand } from '../components/Brand'
 import { Modal } from '../components/Modal'
@@ -223,7 +224,7 @@ function ExamPlayer({ session, questions, solutions, title, reference, preview =
   )
   const mcqs = questions.filter((q) => q.type === 'multiple_choice' && solutions[q.id]?.correctChoiceIds.length)
   const correct = mcqs.filter(
-    (q) => solutions[q.id].correctChoiceIds.includes(attempt.answers[q.id]?.value),
+    (q) => isCorrectAnswer(q, solutions[q.id].correctChoiceIds, attempt.answers[q.id]?.value),
   ).length
   const navigationBlocked =
     !freeNavigation && (!session.online || pendingCount > 0)
@@ -475,7 +476,7 @@ function ExamPlayer({ session, questions, solutions, title, reference, preview =
           </button>
           <span className="question-type">
             {question.type === 'multiple_choice'
-              ? 'Multiple choice'
+              ? isMultipleSelect(question) ? 'Multiple choice · select all that apply' : 'Multiple choice'
               : 'Short answer'}
           </span>
         </div>

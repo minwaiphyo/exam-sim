@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/minwaiphyo/exam-sim/api/internal/dbgen"
@@ -109,5 +110,60 @@ func TestStructuredImportSavesQuestionsAnswersAndCrops(t *testing.T) {
 	}
 	if len(draft[0].SourcePages) != 2 || draft[1].Type != "short_answer" {
 		t.Fatalf("draft pages/types: %+v", draft)
+	}
+	if draft[0].Selection != "multiple" || draft[1].Selection != "" {
+		t.Fatalf("selection: %q %q", draft[0].Selection, draft[1].Selection)
+	}
+
+	// A multiple-select answer lists the chosen options; the server checks
+	// each one.
+	questions, err := q.ListAttemptQuestions(ctx, exam.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids, err := q.ListAttemptQuestionChoiceIDs(ctx, questions[0].ID)
+	if err != nil || len(ids) != 4 {
+		t.Fatalf("choices %v %v", ids, err)
+	}
+	first, third, fourth := ids[0].String(), ids[2].String(), ids[3].String()
+	valid := attemptResponse{Value: first + " ," + third, Eliminated: []string{fourth}}
+	if err := validateAttemptAnswer(ctx, q, questions[0], &valid); err != nil || valid.Value != first+","+third {
+		t.Fatalf("valid selection rejected: %v %q", err, valid.Value)
+	}
+	for name, bad := range map[string]attemptResponse{
+		"repeated option":   {Value: first + "," + first},
+		"unknown option":    {Value: first + ",00000000-0000-4000-8000-000000000999"},
+		"eliminated choice": {Value: first, Eliminated: []string{first}},
+	} {
+		if err := validateAttemptAnswer(ctx, q, questions[0], &bad); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+
+	// Saving the draft keeps the mode consistent with the marked answers.
+	save := func(body string) *httptest.ResponseRecorder {
+		mux := http.NewServeMux()
+		mux.HandleFunc("PUT /api/imports/{id}/draft", a.withDashboardAccount(p.save))
+		req := httptest.NewRequest("PUT", "/api/imports/"+exam.ID.String()+"/draft", strings.NewReader(body))
+		req.AddCookie(cookie)
+		out := httptest.NewRecorder()
+		mux.ServeHTTP(out, req)
+		return out
+	}
+	edit := draft[0]
+	edit.Selection = ""
+	body, _ := json.Marshal([]draftQuestion{edit})
+	if response := save(string(body)); response.Code != http.StatusBadRequest {
+		t.Fatalf("two correct options in single-select mode: %d %s", response.Code, response.Body.String())
+	}
+	for i := range edit.Choices {
+		edit.Choices[i].Correct = i == 1
+	}
+	body, _ = json.Marshal([]draftQuestion{edit})
+	if response := save(string(body)); response.Code != http.StatusOK {
+		t.Fatalf("single-select save: %d %s", response.Code, response.Body.String())
+	}
+	if stored, _ := q.GetDraftQuestionContent(ctx, dbgen.GetDraftQuestionContentParams{ExamID: exam.ID, ID: questions[0].ID}); contentSelection(stored) != "single" || !strings.Contains(string(stored), `"choices"`) {
+		t.Fatalf("content after switching to single: %s", stored)
 	}
 }

@@ -1495,9 +1495,6 @@ func (a *assembler) finish() {
 		if correct > 1 {
 			q.MultiSelect = true
 		}
-		if q.MultiSelect && len(q.Choices) > 0 {
-			a.issue(q.FirstPage, "info", "Question %s allows several correct options. ExamSim currently lets a student choose one.", q.Number)
-		}
 
 		if strings.TrimSpace(blocksText(q.Blocks)) == "" && !hasCrop(q.Blocks) {
 			a.issue(q.FirstPage, "critical", "Question %s has no prompt text. Check the original page.", q.Number)

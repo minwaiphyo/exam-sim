@@ -3,6 +3,8 @@ export type Choice = { id: string; text: string; label?: string; blocks?: Questi
 export type Question = {
   id: string
   type: 'multiple_choice' | 'short_answer'
+  // 'multiple' lets a student choose several options.
+  selection?: 'single' | 'multiple'
   topic: string
   prompt: string
   context?: string

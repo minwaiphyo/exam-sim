@@ -20,7 +20,7 @@ Report every question in reading order:
   - kind "region": a region id ("3:R1") for a table, drawing, diagram, graph or picture the question needs.
   For each block fill "from"/"to" for text kinds or "region" for regions, leaving the other fields "".
 - choices: for multiple-choice questions, each option with its printed label ("A", "B" ...) and its line range including the label. "correct" is "yes" or "no" when the paper marks the answer (tick, highlight, "Answer: B"), otherwise "unknown". When an option is shown as a picture or includes one (a formula, symbol, graph or drawing next to, under or inside its text), put that region id in "region"; otherwise "". An option that is only a picture has just its label line as its lines.
-- multi_select: true when the student may pick several options ("select all that apply") or several are marked correct.
+- multi_select: true when the student may pick several options: the question says so ("select all that apply", "one or more"), its wording allows a plural answer ("which statement(s) is/are true"), or several options are marked correct. Otherwise false.
 - inline_answer: when a solution paper writes the answer to a non-choice question inside a stem line (for example "rounded to 2 decimal places? 0.88"), copy exactly the answer characters ("0.88"); otherwise "". It will be blanked out for students.
 - answer: blocks containing a worked or model answer on separate lines, if the paper has one.
 - explanation: blocks with notes, solutions, marking comments or updates that explain the answer, including regions that belong to them.

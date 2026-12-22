@@ -87,7 +87,6 @@ The app reads the exact words from the PDF itself. A language model then works o
              page line that looks like a missing question, scanned pages
    warning   check it: lines not placed anywhere, unattached
              figures, the model's own notes of doubt
-   info      several correct options (the player shows one choice today)
 
 8. SAVE AS A DRAFT -> YOU REVIEW -> PUBLISH
 
@@ -181,7 +180,7 @@ docker compose run --rm --no-deps -e EXAMSIM_LLM_API_KEY \
 
 ## Known limits
 
-- **Several correct options:** the exam player lets a student pick only one option. Such questions are stored with every correct option and flagged `info`.
+- **Multiple-select questions:** a question is multiple-select when it says so ("select all that apply", "is/are", "statement(s)") or several options are marked correct. Students then tick several options, and the question counts as correct only when they pick exactly the right ones; there is no partial credit yet. A reviewer can switch any question between one answer and several in the review screen.
 - **Explanations:** the review screen shows explanations as text only. A worked-solution figure is noted but not shown.
 - **Questions longer than one batch plus one page:** the marks line can fall outside every batch. The code reads it from the page when exactly one "Item Weight" or "Marks" line sits between the question and the next one.
 - **Sub- and superscripts glued into one word:** when the PDF stores a subscript inside a word, as in "RMD" for MD with a subscript R, the text cannot show it. The model usually shows such formulas as a picture.

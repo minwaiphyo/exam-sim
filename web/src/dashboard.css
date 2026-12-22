@@ -1274,6 +1274,7 @@
 }
 .import-editor .import-choice { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .75rem; align-items: end; }
 .import-editor .import-correct { display: flex; align-items: center; gap: .25rem; padding-bottom: .45rem; }
+.import-editor .import-selection { display: flex; align-items: center; gap: .4rem; font-weight: 600; }
 .import-review-footer { flex-wrap: wrap; }
 .import-resolve-button { margin-inline-end: auto; }
 .import-source-review { display: grid; gap: .5rem; }

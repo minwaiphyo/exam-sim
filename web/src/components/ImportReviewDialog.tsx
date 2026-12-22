@@ -128,6 +128,23 @@ export function ImportReviewDialog({ paper, onClose, onPublished }: {
                   edit(question.id, (current) => ({ ...current, prompt }))
                 }} />
               </label>}
+              {question.type === 'multiple_choice' && (
+                <label className="import-selection">
+                  <input type="checkbox" checked={question.selection === 'multiple'} onChange={(event) => {
+                    const multiple = event.target.checked
+                    edit(question.id, (current) => {
+                      // Back to one answer: keep the first option marked correct.
+                      const first = current.choices?.find((item) => item.correct)?.id
+                      return {
+                        ...current,
+                        selection: multiple ? 'multiple' : '',
+                        choices: multiple ? current.choices : current.choices?.map((item) => ({ ...item, correct: item.id === first })) ?? null,
+                      }
+                    })
+                  }} />
+                  Students can select several options
+                </label>
+              )}
               {question.choices?.map((choice) => (
                 <div key={choice.id} className="import-choice">
                   <label>Option {choice.label}
@@ -147,7 +164,8 @@ export function ImportReviewDialog({ paper, onClose, onPublished }: {
                       const correct = event.target.checked
                       edit(question.id, (current) => ({
                         ...current, choices: current.choices?.map((item) => ({
-                          ...item, correct: item.id === choice.id && correct,
+                          // Several answers may be correct only in multiple-select mode.
+                          ...item, correct: item.id === choice.id ? correct : current.selection === 'multiple' && item.correct,
                         })) ?? null,
                       }))
                     }} />

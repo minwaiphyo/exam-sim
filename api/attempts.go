@@ -72,19 +72,21 @@ type playerSolution struct {
 	Explanation      string   `json:"explanation,omitempty"`
 }
 type playerQuestion struct {
-	ID       string               `json:"id"`
-	Position int32                `json:"position"`
-	Locked   bool                 `json:"locked,omitempty"`
-	Type     string               `json:"type,omitempty"`
-	Prompt   string               `json:"prompt,omitempty"`
-	Topic    string               `json:"topic,omitempty"`
-	Context  string               `json:"context,omitempty"`
-	Image    string               `json:"image,omitempty"`
-	ImageAlt string               `json:"imageAlt,omitempty"`
-	Blocks   []importContentBlock `json:"blocks,omitempty"`
-	Choices  []playerChoice       `json:"choices,omitempty"`
-	Answer   *playerAnswer        `json:"answer,omitempty"`
-	Solution *playerSolution      `json:"solution,omitempty"`
+	ID       string `json:"id"`
+	Position int32  `json:"position"`
+	Locked   bool   `json:"locked,omitempty"`
+	Type     string `json:"type,omitempty"`
+	// Selection is "multiple" when students may choose several options.
+	Selection string               `json:"selection,omitempty"`
+	Prompt    string               `json:"prompt,omitempty"`
+	Topic     string               `json:"topic,omitempty"`
+	Context   string               `json:"context,omitempty"`
+	Image     string               `json:"image,omitempty"`
+	ImageAlt  string               `json:"imageAlt,omitempty"`
+	Blocks    []importContentBlock `json:"blocks,omitempty"`
+	Choices   []playerChoice       `json:"choices,omitempty"`
+	Answer    *playerAnswer        `json:"answer,omitempty"`
+	Solution  *playerSolution      `json:"solution,omitempty"`
 }
 type playerState struct {
 	dashboardAttempt
@@ -362,16 +364,29 @@ func validateAttemptAnswer(ctx context.Context, q *dbgen.Queries, question dbgen
 		for _, id := range ids {
 			valid[id.String()] = true
 		}
-		if answer.Value == "" || valid[answer.Value] {
-			seen := make(map[string]bool, len(answer.Eliminated))
-			for _, id := range answer.Eliminated {
-				if !valid[id] || seen[id] || id == answer.Value {
-					return apiProblem{400, "invalid_choice", "An eliminated choice is invalid."}
-				}
-				seen[id] = true
-			}
-			return nil
+		chosen := []string{}
+		if answer.Value != "" {
+			chosen = []string{answer.Value}
 		}
+		if contentSelection(question.Content) == "multiple" {
+			chosen = selectedChoices(answer.Value)
+			answer.Value = strings.Join(chosen, choiceSeparator)
+		}
+		picked := make(map[string]bool, len(chosen))
+		for _, id := range chosen {
+			if !valid[id] || picked[id] {
+				return apiProblem{400, "invalid_choice", "The choice does not belong to this question."}
+			}
+			picked[id] = true
+		}
+		seen := make(map[string]bool, len(answer.Eliminated))
+		for _, id := range answer.Eliminated {
+			if !valid[id] || seen[id] || picked[id] {
+				return apiProblem{400, "invalid_choice", "An eliminated choice is invalid."}
+			}
+			seen[id] = true
+		}
+		return nil
 	}
 	return apiProblem{400, "invalid_choice", "The choice does not belong to this question."}
 }
@@ -536,6 +551,7 @@ func loadPlayerState(ctx context.Context, q *dbgen.Queries, item dbgen.Attempt, 
 				Topic, Context, Image, ImageAlt string
 				Blocks                          []importContentBlock
 				Choices                         map[string]importChoiceContent
+				Selection                       string
 			}
 			if len(question.Content) > 0 {
 				if err = json.Unmarshal(question.Content, &media); err != nil {
@@ -544,6 +560,9 @@ func loadPlayerState(ctx context.Context, q *dbgen.Queries, item dbgen.Attempt, 
 			}
 			view.Topic, view.Context, view.Image, view.ImageAlt = media.Topic, media.Context, media.Image, media.ImageAlt
 			view.Blocks = media.Blocks
+			if question.Type == "multiple_choice" && media.Selection == "multiple" {
+				view.Selection = "multiple"
+			}
 			correct := make([]string, 0)
 			for _, choice := range byQuestion[question.ID] {
 				picture := media.Choices[choice.Label]

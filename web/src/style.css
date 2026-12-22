@@ -510,6 +510,51 @@ h3 {
 .choice-text {
   line-height: 1.6;
 }
+.choice-box {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  border: 1.5px solid #8796a2;
+  border-radius: 6px;
+  background: #fff;
+  color: #fff;
+}
+.answer-option.multiple.selected .choice-box {
+  border-color: var(--blue);
+  background: var(--blue);
+}
+.answer-option.multiple label {
+  gap: 16px;
+}
+.answer-option.is-correct {
+  border-color: #2f8f5b;
+  background: #eef8f2;
+}
+.answer-option.is-missed {
+  border: 1.5px dashed #2f8f5b;
+}
+.choice-mark.is-missed {
+  color: #2f8f5b;
+}
+.answer-option.is-incorrect {
+  border-color: #c44536;
+  background: #fbefed;
+}
+.choice-mark {
+  margin-left: auto;
+  padding-left: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.choice-mark.is-correct {
+  color: #2f8f5b;
+}
+.choice-mark.is-incorrect {
+  color: #c44536;
+}
 .selected-check {
   color: var(--blue);
   margin-left: auto;

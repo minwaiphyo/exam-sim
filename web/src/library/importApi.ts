@@ -6,7 +6,7 @@ type ImportPaper = Pick<Paper, 'id' | 'title' | 'course' | 'filename' | 'size' |
   uploadedAt: string
 }
 export type DraftChoice = { id: string; label: string; text: string; correct: boolean; blocks?: QuestionBlock[] }
-export type DraftQuestion = { id: string; type: string; prompt: string; modelAnswer: string; choices: DraftChoice[] | null; blocks?: QuestionBlock[]; number?: string; sourcePages?: number[] }
+export type DraftQuestion = { id: string; type: string; prompt: string; modelAnswer: string; choices: DraftChoice[] | null; blocks?: QuestionBlock[]; number?: string; sourcePages?: number[]; selection?: 'multiple' | '' }
 export type ImportIssue = {
   id: string
   page: number
